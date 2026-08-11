@@ -94,7 +94,7 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
+    <div className="flex min-h-dvh items-center justify-center bg-gray-50 p-4">
       <div className="w-full max-w-md rounded-2xl border bg-white p-8 shadow-sm">
         <div className="mb-8 flex items-center gap-2">
           {(["email", "otp", "password"] as Step[]).map((value, index) => (

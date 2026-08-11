@@ -8,9 +8,9 @@ export function AuthShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-        <section className="gradient-brand hidden rounded-[2rem] p-8 text-white shadow-2xl lg:flex lg:flex-col lg:justify-between">
+    <div className="flex min-h-dvh items-center justify-center overflow-x-hidden px-3 py-6 sm:px-4 sm:py-10">
+      <div className="grid w-full max-w-5xl min-w-0 gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(22rem,0.95fr)]">
+        <section className="gradient-brand hidden rounded-3xl p-8 text-white shadow-2xl lg:flex lg:flex-col lg:justify-between">
           <div>
             <p className="font-display text-4xl font-bold">ChatSphere</p>
             <p className="mt-3 max-w-md text-white/80">
@@ -29,9 +29,9 @@ export function AuthShell({
           </div>
         </section>
 
-        <section className="app-card rounded-[2rem] p-6 sm:p-8">
-          <div className="mb-8">
-            <p className="font-display text-3xl font-bold">{title}</p>
+        <section className="app-card min-w-0 rounded-3xl p-5 sm:p-8">
+          <div className="mb-6 sm:mb-8">
+            <p className="font-display text-2xl font-bold sm:text-3xl">{title}</p>
             <p className="mt-2 text-sm text-[var(--muted)]">{description}</p>
           </div>
           {children}

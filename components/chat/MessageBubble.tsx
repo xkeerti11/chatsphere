@@ -42,14 +42,14 @@ export function MessageBubble({
 
   return (
     <>
-      <div className={cn("flex w-full px-3 py-1 sm:px-4", own ? "justify-end" : "justify-start")}>
+      <div className={cn("flex w-full min-w-0 px-3 py-1 sm:px-4", own ? "justify-end" : "justify-start")}>
         <div
           className={cn(
-            "max-w-[78%] rounded-2xl px-3 py-2 shadow-sm sm:max-w-[65%] sm:px-4 sm:py-2.5 md:max-w-[55%]",
+            "min-w-0 max-w-[86%] rounded-2xl px-3 py-2 shadow-sm sm:max-w-[70%] sm:px-4 sm:py-2.5 md:max-w-[58%]",
             own ? "bg-[var(--brand)] text-white" : "bg-white text-[var(--foreground)]",
           )}
         >
-          {message.text ? <p className="break-words text-sm sm:text-base">{message.text}</p> : null}
+          {message.text ? <p className="whitespace-pre-wrap break-words text-sm sm:text-base">{message.text}</p> : null}
           {imageUrl ? (
             <div
               className={cn(message.text ? "mt-3" : "")}
@@ -69,7 +69,7 @@ export function MessageBubble({
                 width={192}
                 height={192}
                 sizes="(max-width: 640px) 160px, 192px"
-                className="h-40 w-40 rounded-xl object-cover cursor-pointer transition-opacity hover:opacity-90 sm:h-48 sm:w-48"
+                className="h-36 w-36 cursor-pointer rounded-xl object-cover transition-opacity hover:opacity-90 min-[380px]:h-40 min-[380px]:w-40 sm:h-48 sm:w-48"
               />
             </div>
           ) : null}
@@ -80,14 +80,14 @@ export function MessageBubble({
               download
               rel="noreferrer"
               className={cn(
-                "inline-flex min-h-[44px] items-center rounded-xl border px-3 py-2 text-sm font-medium underline-offset-2 hover:underline sm:text-base",
+                "inline-flex min-h-[44px] max-w-full items-center rounded-xl border px-3 py-2 text-sm font-medium underline-offset-2 hover:underline sm:text-base",
                 own
                   ? "border-white/20 bg-white/10 text-white"
                   : "border-black/10 bg-black/5 text-[var(--foreground)]",
                 message.text ? "mt-3" : "",
               )}
             >
-              {message.fileType === "pdf" ? "Download PDF" : "Download Document"}
+              <span className="truncate">{message.fileType === "pdf" ? "Download PDF" : "Download Document"}</span>
             </a>
           ) : null}
           <div
@@ -111,11 +111,11 @@ export function MessageBubble({
 
       {lightboxImage ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 flex h-dvh items-center justify-center bg-black/80 p-3 sm:p-4"
           onClick={() => setLightboxImage(null)}
         >
           <div
-            className="relative max-h-[90vh] max-w-[90vw]"
+            className="relative max-h-[92dvh] max-w-[94vw]"
             onClick={(event) => event.stopPropagation()}
           >
             <Image
@@ -124,7 +124,7 @@ export function MessageBubble({
               width={1600}
               height={1600}
               sizes="90vw"
-              className="max-h-[90vh] max-w-full rounded-xl object-contain"
+              className="max-h-[92dvh] max-w-full rounded-xl object-contain"
             />
             <button
               type="button"

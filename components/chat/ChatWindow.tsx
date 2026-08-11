@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { Phone } from "lucide-react";
+import { ArrowLeft, Phone } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { MessageBubble } from "@/components/chat/MessageBubble";
@@ -70,7 +70,7 @@ export function ChatWindow({
 
   if (!selectedFriend) {
     return (
-      <div className="flex h-full min-h-[65vh] w-full items-center justify-center rounded-[1.25rem] border border-[var(--border)] bg-white p-4">
+      <div className="flex h-full min-h-[18rem] w-full items-center justify-center rounded-2xl border border-[var(--border)] bg-white p-4 sm:rounded-3xl">
         <EmptyState
           title="Pick a conversation"
           description="Select a friend from the list to start chatting."
@@ -82,14 +82,15 @@ export function ChatWindow({
   const isOnline = selectedFriend.isOnline || onlineUserIds.includes(selectedFriend.id);
 
   return (
-    <div className="flex h-full min-h-[65vh] min-w-0 flex-1 flex-col overflow-hidden rounded-[1.25rem] border border-[var(--border)] bg-white">
-      <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-[var(--border)] bg-white p-3 sm:p-4">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white sm:rounded-3xl">
+      <div className="sticky top-0 z-10 flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-white p-2.5 sm:gap-3 sm:p-4">
         <button
           onClick={onBack}
-          className="mr-2 flex h-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-[var(--background-soft)] p-2.5 text-sm font-medium md:hidden"
+          className="touch-target mr-1 flex shrink-0 items-center justify-center rounded-full bg-[var(--background-soft)] text-[var(--foreground)] md:hidden"
           type="button"
+          aria-label="Back to chats"
         >
-          ← Back
+          <ArrowLeft size={19} />
         </button>
         <Avatar
           name={selectedFriend.displayName ?? selectedFriend.username}
@@ -97,7 +98,7 @@ export function ChatWindow({
           size="sm"
           className="h-8 w-8 flex-shrink-0 sm:h-10 sm:w-10"
         />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold sm:text-base">
             {selectedFriend.displayName ?? selectedFriend.username}
           </p>
@@ -115,7 +116,7 @@ export function ChatWindow({
             )
           }
           disabled={callState !== "idle" || !selectedFriend}
-          className="p-2 rounded-full hover:bg-gray-100 
+          className="touch-target ml-auto flex shrink-0 items-center justify-center rounded-full p-2 hover:bg-gray-100 
           transition-colors disabled:opacity-40
           text-gray-600 hover:text-green-600
           active:scale-95"
@@ -125,7 +126,7 @@ export function ChatWindow({
         </button>
       </div>
 
-      <div ref={listRef} className="flex-1 overflow-y-auto py-3 sm:py-4">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-3 sm:py-4">
         {messages.map((message) => (
           <MessageBubble key={message.id} currentUserId={currentUserId} message={message} />
         ))}
@@ -150,7 +151,7 @@ export function ChatWindow({
         ) : null}
       </div>
 
-      <div className="border-t border-[var(--border)] bg-white p-2 sm:p-3">
+      <div className="shrink-0 border-t border-[var(--border)] bg-white p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3">
         <MessageInput onSend={onSend} onTypingChange={onTypingChange} />
       </div>
 

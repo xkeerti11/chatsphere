@@ -83,9 +83,9 @@ export function FriendSearch() {
           <div className="absolute top-full left-0 right-0 z-50 mt-1 max-h-60 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg">
             {loading ? <p className="px-4 py-3 text-sm text-[var(--muted)]">Searching...</p> : null}
             {results.map((user) => (
-              <div
+            <div
                 key={user.id}
-                className="flex cursor-pointer items-center gap-3 border-b border-gray-100 px-4 py-3 transition-colors hover:bg-gray-50 last:border-b-0"
+                className="flex min-w-0 cursor-pointer items-center gap-3 border-b border-gray-100 px-3 py-3 transition-colors hover:bg-gray-50 last:border-b-0 sm:px-4"
               >
                 <Avatar
                   name={user.displayName ?? user.username}
@@ -102,7 +102,7 @@ export function FriendSearch() {
                   {user.friendStatus === "none" ? (
                     <Button
                       variant="secondary"
-                      className="justify-center"
+                      className="px-3 py-2 text-sm"
                       onClick={() => sendRequest(user.id)}
                     >
                       <UserPlus size={16} className="shrink-0" />

@@ -55,7 +55,7 @@ export function MessageInput({
   }
 
   return (
-    <form className="flex items-center gap-2" onSubmit={handleSubmit}>
+    <form className="flex min-w-0 items-center gap-2" onSubmit={handleSubmit}>
       <button
         type="button"
         className="flex h-11 w-11 min-h-[44px] min-w-[44px] flex-shrink-0 items-center justify-center rounded-full bg-[var(--brand-soft)] p-2.5 text-[var(--brand)] transition hover:opacity-90"
@@ -64,7 +64,7 @@ export function MessageInput({
         <Paperclip size={18} />
       </button>
       <Input
-        className="flex-1 rounded-full border px-3 py-2 text-sm sm:px-4 sm:text-base"
+        className="min-w-0 flex-1 rounded-full border px-3 py-2 text-sm sm:px-4 sm:text-base"
         placeholder="Type a message"
         value={text}
         onBlur={() => onTypingChange?.(false)}

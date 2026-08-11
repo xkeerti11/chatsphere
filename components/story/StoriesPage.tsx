@@ -34,20 +34,20 @@ export function StoriesPage() {
 
   return (
     <ProtectedShell title="Stories">
-      <div className="space-y-6">
-        <div className="rounded-[1.75rem] bg-white p-5">
+      <div className="app-page-padding space-y-4 sm:space-y-6">
+        <div className="rounded-2xl bg-white p-3 sm:rounded-3xl sm:p-5">
           {user ? <StoryBar user={user} groups={stories} onUploaded={loadStories} /> : null}
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {stories.length === 0 ? (
             <div className="md:col-span-2 xl:col-span-3">
               <EmptyState title="No active stories" description="Upload a story or wait for friends to share one." />
             </div>
           ) : (
             stories.map((group) => (
-              <div key={group.user.id} className="rounded-[1.75rem] bg-white p-5">
-                <p className="font-semibold">{group.user.displayName ?? group.user.username}</p>
+              <div key={group.user.id} className="min-w-0 rounded-2xl bg-white p-4 sm:rounded-3xl sm:p-5">
+                <p className="truncate font-semibold">{group.user.displayName ?? group.user.username}</p>
                 <p className="mt-1 text-sm text-[var(--muted)]">
                   {group.stories.length} active stor{group.stories.length > 1 ? "ies" : "y"}
                 </p>

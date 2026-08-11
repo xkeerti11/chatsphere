@@ -99,7 +99,7 @@ function VerifyContent() {
 
   if (verified) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
+      <div className="flex min-h-dvh items-center justify-center bg-gray-50 p-4">
         <div className="w-full max-w-sm rounded-2xl border bg-white p-8 text-center shadow-sm">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-green-600">
             <CheckCircle className="h-8 w-8" aria-hidden="true" />
@@ -112,7 +112,7 @@ function VerifyContent() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
+    <div className="flex min-h-dvh items-center justify-center bg-gray-50 p-4">
       <form
         onSubmit={handleVerify}
         className="w-full max-w-sm rounded-2xl border bg-white p-8 shadow-sm"
@@ -205,7 +205,7 @@ export default function VerifyPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center">
+        <div className="flex min-h-dvh items-center justify-center">
           <p className="text-gray-400">Loading...</p>
         </div>
       }

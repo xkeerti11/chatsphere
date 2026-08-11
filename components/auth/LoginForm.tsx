@@ -93,7 +93,7 @@ export function LoginForm() {
         required
       />
 
-      <div className="flex items-center justify-between text-sm text-[var(--muted)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--muted)]">
         <Link href="/forgot-password" className="text-[var(--brand)]">
           Forgot password?
         </Link>

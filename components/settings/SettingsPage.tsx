@@ -161,8 +161,8 @@ export default function SettingsPage() {
 
   return (
     <ProtectedShell title="Settings">
-      <div className="grid gap-4 lg:grid-cols-[1.05fr_0.95fr] lg:gap-6">
-        <section className="rounded-[1.5rem] bg-white p-4 sm:p-5 lg:p-6">
+      <div className="app-page-padding grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(18rem,0.95fr)] lg:gap-6">
+        <section className="min-w-0 rounded-2xl bg-white p-4 sm:rounded-3xl sm:p-5 lg:p-6">
           <div className="flex items-start gap-3">
             <div className="gradient-brand flex h-12 w-12 items-center justify-center rounded-2xl text-white">
               <UserRound size={20} />
@@ -176,7 +176,7 @@ export default function SettingsPage() {
           </div>
 
           <form className="mt-6 space-y-5" onSubmit={handleProfileSubmit}>
-            <div className="flex flex-col gap-4 rounded-[1.5rem] bg-[var(--background-soft)] p-4 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 flex-col gap-4 rounded-2xl bg-[var(--background-soft)] p-4 sm:flex-row sm:items-center sm:rounded-3xl">
               <Avatar
                 name={previewName}
                 src={profileForm.profilePic}
@@ -193,7 +193,7 @@ export default function SettingsPage() {
               <Button
                 type="button"
                 variant="secondary"
-                className="justify-center sm:self-center"
+                className="w-full justify-center sm:w-auto sm:self-center"
                 disabled={uploadingImage}
                 onClick={() => fileRef.current?.click()}
               >
@@ -214,7 +214,7 @@ export default function SettingsPage() {
               />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <label className="space-y-2">
                 <span className="text-sm font-medium">Display name</span>
                 <Input
@@ -257,8 +257,8 @@ export default function SettingsPage() {
               <p className="text-right text-xs text-[var(--muted)]">{profileForm.bio.length}/160</p>
             </label>
 
-            <div className="flex justify-end">
-              <Button className="justify-center" disabled={savingProfile || loadingProfile} type="submit">
+            <div className="flex justify-stretch sm:justify-end">
+              <Button className="w-full justify-center sm:w-auto" disabled={savingProfile || loadingProfile} type="submit">
                 {savingProfile ? <LoaderCircle className="animate-spin" size={18} /> : null}
                 Save profile
               </Button>
@@ -267,7 +267,7 @@ export default function SettingsPage() {
         </section>
 
         <section className="space-y-4">
-          <div className="rounded-[1.5rem] bg-white p-4 sm:p-5 lg:p-6">
+          <div className="rounded-2xl bg-white p-4 sm:rounded-3xl sm:p-5 lg:p-6">
             <div className="flex items-start gap-3">
               <div className="rounded-2xl bg-[var(--brand-soft)] p-3 text-[var(--brand)]">
                 <LockKeyhole size={20} />
@@ -322,8 +322,8 @@ export default function SettingsPage() {
                 />
               </label>
 
-              <div className="flex justify-end">
-                <Button className="justify-center" disabled={changingPassword} type="submit">
+              <div className="flex justify-stretch sm:justify-end">
+                <Button className="w-full justify-center sm:w-auto" disabled={changingPassword} type="submit">
                   {changingPassword ? <LoaderCircle className="animate-spin" size={18} /> : null}
                   Update password
                 </Button>
@@ -331,16 +331,16 @@ export default function SettingsPage() {
             </form>
           </div>
 
-          <div className="rounded-[1.5rem] bg-white p-4 sm:p-5">
+          <div className="rounded-2xl bg-white p-4 sm:rounded-3xl sm:p-5">
             <p className="font-display text-base font-semibold sm:text-lg">Account snapshot</p>
             <div className="mt-4 space-y-3 text-sm sm:text-base">
-              <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--background-soft)] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[var(--background-soft)] px-4 py-3">
                 <span className="text-[var(--muted)]">Verification</span>
                 <span className="font-medium">
                   {(currentUser ?? storedUser)?.isVerified ? "Verified" : "Pending"}
                 </span>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--background-soft)] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[var(--background-soft)] px-4 py-3">
                 <span className="text-[var(--muted)]">Status</span>
                 <span className="font-medium">
                   {(currentUser ?? storedUser)?.isOnline ? "Online" : "Offline"}

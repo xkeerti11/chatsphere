@@ -362,15 +362,15 @@ function ChatWorkspaceInner() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-3 sm:p-4 md:flex-row lg:p-6">
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-hidden p-3 sm:gap-4 sm:p-4 md:flex-row lg:gap-6 lg:p-6">
       <aside
         className={cn(
-          "min-h-0 md:flex md:w-80 md:flex-shrink-0 md:flex-col",
+          "min-h-0 min-w-0 md:flex md:w-72 md:flex-shrink-0 md:flex-col lg:w-80",
           selectedFriend ? "hidden md:flex" : "flex",
         )}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4">
-          <div className="rounded-[1.5rem] bg-white p-3 sm:p-4">
+          <div className="rounded-2xl bg-white p-3 sm:rounded-3xl sm:p-4">
             <p className="font-display text-base font-semibold sm:text-lg">Discover</p>
             <p className="mb-4 text-sm text-[var(--muted)] sm:text-base">
               Search new people to add.
@@ -378,7 +378,7 @@ function ChatWorkspaceInner() {
             <FriendSearch />
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col rounded-[1.5rem] bg-white p-3 sm:p-4">
+          <div className="flex min-h-0 flex-1 flex-col rounded-2xl bg-white p-3 sm:rounded-3xl sm:p-4">
             <p className="font-display text-base font-semibold sm:text-lg">Friends</p>
             <p className="mb-4 text-sm text-[var(--muted)] sm:text-base">
               Your active conversations list.

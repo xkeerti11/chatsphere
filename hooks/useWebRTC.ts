@@ -30,23 +30,28 @@ const ICE_SERVERS: RTCConfiguration = {
     { urls: 'stun:stun2.l.google.com:19302' },
     { urls: 'stun:stun3.l.google.com:19302' },
     { urls: 'stun:stun4.l.google.com:19302' },
-    {
-      urls: 'turn:relay.metered.ca:80',
-      username: process.env.NEXT_PUBLIC_TURN_USERNAME || '',
-      credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || '',
-    },
-    {
-      urls: 'turn:relay.metered.ca:443',
-      username: process.env.NEXT_PUBLIC_TURN_USERNAME || '',
-      credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || '',
-    },
-    {
-      urls: 'turns:relay.metered.ca:443',
-      username: process.env.NEXT_PUBLIC_TURN_USERNAME || '',
-      credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || '',
-    },
+    { urls: 'stun:global.stun.twilio.com:3478' },
+    ...(process.env.NEXT_PUBLIC_TURN_USERNAME ? [
+      {
+        urls: 'turn:relay.metered.ca:80',
+        username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+        credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || '',
+      },
+      {
+        urls: 'turn:relay.metered.ca:443',
+        username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+        credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || '',
+      },
+      {
+        urls: 'turns:relay.metered.ca:443',
+        username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+        credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || '',
+      },
+    ] : []),
   ],
   iceCandidatePoolSize: 10,
+  bundlePolicy: 'max-bundle',
+  rtcpMuxPolicy: 'require',
 }
 
 export function useWebRTC({
@@ -71,6 +76,7 @@ export function useWebRTC({
   const callStateRef = useRef<CallState>('idle')
   const remoteUserIdRef = useRef<string | null>(null)
   const retryIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([])
 
   useEffect(() => {
     callStateRef.current = callState
@@ -79,6 +85,21 @@ export function useWebRTC({
   useEffect(() => {
     remoteUserIdRef.current = remoteUserId
   }, [remoteUserId])
+
+  // Mobile Browser Audio Unlocker
+  const unlockAudio = useCallback(() => {
+    if (remoteAudioRef.current) {
+      const audioEl = remoteAudioRef.current
+      audioEl.muted = false
+      audioEl.volume = 1.0
+      const playPromise = audioEl.play()
+      if (playPromise !== undefined) {
+        playPromise
+          .then(() => console.log('Audio element unlocked'))
+          .catch((err) => console.log('Audio unlock catch:', err))
+      }
+    }
+  }, [])
 
   // CLEANUP
   const cleanupCall = useCallback(() => {
@@ -94,6 +115,7 @@ export function useWebRTC({
       clearInterval(retryIntervalRef.current)
       retryIntervalRef.current = null
     }
+    pendingIceCandidatesRef.current = []
     remoteUserIdRef.current = null
     setRemoteUserId(null)
     setCallDuration(0)
@@ -112,6 +134,21 @@ export function useWebRTC({
     setTimeout(() => setCallState('idle'), 2000)
   }, [socket, cleanupCall])
 
+  // FLUSH QUEUED ICE CANDIDATES
+  const flushPendingIceCandidates = useCallback(async () => {
+    if (!peerRef.current || !peerRef.current.remoteDescription) return
+    const candidates = pendingIceCandidatesRef.current
+    pendingIceCandidatesRef.current = []
+    for (const candidate of candidates) {
+      try {
+        await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate))
+        console.log('Flushed queued ICE candidate')
+      } catch (err) {
+        console.error('Error flushing ICE candidate:', err)
+      }
+    }
+  }, [])
+
   const createPeerConnection = useCallback((targetUserId: string) => {
     const peer = new RTCPeerConnection(ICE_SERVERS)
 
@@ -127,6 +164,7 @@ export function useWebRTC({
 
     // Receive remote audio
     peer.ontrack = (event) => {
+      console.log('Remote track received:', event.track.kind)
       if (remoteAudioRef.current) {
         remoteAudioRef.current.srcObject = event.streams[0]
         remoteAudioRef.current.volume = 1.0
@@ -136,7 +174,7 @@ export function useWebRTC({
         const playPromise = remoteAudioRef.current.play()
         if (playPromise !== undefined) {
           playPromise.catch(async () => {
-            await new Promise(r => setTimeout(r, 500))
+            await new Promise(r => setTimeout(r, 300))
             remoteAudioRef.current?.play().catch(console.error)
           })
         }
@@ -145,7 +183,7 @@ export function useWebRTC({
 
     peer.onconnectionstatechange = () => {
       const state = peer.connectionState
-      console.log('Peer connection state:', state)
+      console.log('Peer connection state changed:', state)
 
       if (state === 'connected') {
         setCallState('connected')
@@ -171,12 +209,10 @@ export function useWebRTC({
 
     peer.oniceconnectionstatechange = () => {
       const iceState = peer.iceConnectionState
-      console.log('ICE state:', iceState)
+      console.log('ICE connection state changed:', iceState)
 
       if (iceState === 'connected' || iceState === 'completed') {
-        setCallState(prev => 
-          prev === 'calling' ? 'connected' : prev
-        )
+        setCallState('connected')
         if (!callStartTimeRef.current) {
           callStartTimeRef.current = Date.now()
           setCallDuration(0)
@@ -201,21 +237,17 @@ export function useWebRTC({
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
-        sampleRate: 44100,
-        channelCount: 1,
       },
       video: false,
     }
 
     try {
-      const stream = await navigator.mediaDevices
-        .getUserMedia(constraints)
+      const stream = await navigator.mediaDevices.getUserMedia(constraints)
       localStreamRef.current = stream
       return stream
     } catch {
-      console.log('Trying basic audio constraints...')
-      const stream = await navigator.mediaDevices
-        .getUserMedia({ audio: true, video: false })
+      console.log('Trying basic audio constraints fallback...')
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
       localStreamRef.current = stream
       return stream
     }
@@ -228,8 +260,6 @@ export function useWebRTC({
     targetPic?: string
   ) => {
     console.log('Starting call to:', targetUserId)
-    console.log('Socket connected?', socket?.connected)
-    console.log('Socket id:', socket?.id)
 
     if (!socket?.connected) {
       console.error('Socket not connected!')
@@ -240,6 +270,7 @@ export function useWebRTC({
     if (!socket || callState !== 'idle') return
 
     try {
+      unlockAudio()
       setCallState('calling')
       remoteUserIdRef.current = targetUserId
       setRemoteUserId(targetUserId)
@@ -250,7 +281,6 @@ export function useWebRTC({
       const peer = createPeerConnection(targetUserId)
       peerRef.current = peer
 
-      // Add local audio tracks before creating the offer.
       stream.getTracks().forEach(track => {
         peer.addTrack(track, stream)
       })
@@ -295,15 +325,13 @@ export function useWebRTC({
 
       retryIntervalRef.current = retryInterval
 
-      console.log('call:initiate emitted to:', targetUserId)
-
     } catch (error) {
       console.error('Start call error:', error)
       setCallState('idle')
       cleanupCall()
     }
   }, [socket, callState, currentUserId, currentUserName, 
-      currentUserPic, createPeerConnection, cleanupCall])
+      currentUserPic, createPeerConnection, cleanupCall, unlockAudio])
 
   // REJECT CALL
   const rejectCall = useCallback(() => {
@@ -319,6 +347,7 @@ export function useWebRTC({
     if (!socket || !incomingCall) return
 
     try {
+      unlockAudio()
       const { from, offer } = incomingCall
       remoteUserIdRef.current = from
       setRemoteUserId(from)
@@ -332,9 +361,8 @@ export function useWebRTC({
         peer.addTrack(track, stream)
       })
 
-      await peer.setRemoteDescription(
-        new RTCSessionDescription(offer)
-      )
+      await peer.setRemoteDescription(new RTCSessionDescription(offer))
+      await flushPendingIceCandidates()
 
       const answer = await peer.createAnswer()
       await peer.setLocalDescription(answer)
@@ -346,11 +374,15 @@ export function useWebRTC({
 
       setIncomingCall(null)
 
+      if (peer.connectionState === 'connected' || peer.iceConnectionState === 'connected') {
+        setCallState('connected')
+      }
+
     } catch (error) {
       console.error('Accept call error:', error)
       rejectCall()
     }
-  }, [socket, incomingCall, createPeerConnection, rejectCall])
+  }, [socket, incomingCall, createPeerConnection, rejectCall, flushPendingIceCandidates, unlockAudio])
 
   // MUTE/UNMUTE
   const toggleMute = useCallback(() => {
@@ -367,7 +399,6 @@ export function useWebRTC({
     console.log('INCOMING CALL RECEIVED:', data)
 
     if (callState !== 'idle') {
-      // Already in call - reject automatically
       socket?.emit('call:reject', { to: data.from })
       return
     }
@@ -383,15 +414,18 @@ export function useWebRTC({
     if (!peerRef.current) return
 
     try {
-      await peerRef.current.setRemoteDescription(
-        new RTCSessionDescription(answer)
-      )
-      console.log('Remote description set - waiting for ICE')
+      await peerRef.current.setRemoteDescription(new RTCSessionDescription(answer))
+      console.log('Remote description set by caller - flushing ICE candidates')
+      await flushPendingIceCandidates()
+
+      if (peerRef.current.connectionState === 'connected' || peerRef.current.iceConnectionState === 'connected') {
+        setCallState('connected')
+      }
     } catch (error) {
       console.error('Set remote description error:', error)
       endCall()
     }
-  }, [endCall])
+  }, [endCall, flushPendingIceCandidates])
 
   const handleCallRejected = useCallback(() => {
     cleanupCall()
@@ -408,13 +442,18 @@ export function useWebRTC({
   const handleIceCandidate = useCallback(async (
     { candidate }: { candidate: RTCIceCandidateInit }
   ) => {
-    if (!peerRef.current) return
-    try {
-      await peerRef.current.addIceCandidate(
-        new RTCIceCandidate(candidate)
-      )
-    } catch (error) {
-      console.error('ICE candidate error:', error)
+    if (!candidate) return
+
+    if (peerRef.current && peerRef.current.remoteDescription && peerRef.current.remoteDescription.type) {
+      try {
+        await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate))
+        console.log('Added ICE candidate immediately')
+      } catch (error) {
+        console.error('ICE candidate error:', error)
+      }
+    } else {
+      console.log('Queued ICE candidate until remote description set')
+      pendingIceCandidatesRef.current.push(candidate)
     }
   }, [])
 
@@ -456,14 +495,8 @@ export function useWebRTC({
       }
     }
 
-    document.addEventListener(
-      'visibilitychange',
-      handleVisibilityChange
-    )
-    return () => document.removeEventListener(
-      'visibilitychange',
-      handleVisibilityChange
-    )
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
   }, [callState])
 
   return {
@@ -483,8 +516,9 @@ export function useWebRTC({
     rejectCall,
     endCall,
     toggleMute,
+    unlockAudio,
 
-    // Socket handlers (attach these in component)
+    // Socket handlers
     handleIncomingCall,
     handleCallAccepted,
     handleCallRejected,

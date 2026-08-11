@@ -65,7 +65,7 @@ export function HomeDashboard() {
 
   return (
     <ProtectedShell title="Home">
-      <div className="space-y-4 overflow-x-hidden sm:space-y-6">
+      <div className="app-page-padding space-y-4 overflow-x-hidden sm:space-y-6">
         <section className="space-y-2 sm:space-y-3">
           <div>
             <p className="font-display text-base font-semibold sm:text-lg">Stories</p>
@@ -76,16 +76,16 @@ export function HomeDashboard() {
           {user ? <StoryBar user={user} groups={stories} onUploaded={refreshDashboard} /> : null}
         </section>
 
-        <div className="grid gap-4 lg:grid-cols-[1.05fr_0.95fr] lg:gap-6">
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(18rem,0.95fr)] lg:gap-6">
           <section className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              <div className="rounded-[1.5rem] bg-white p-3 sm:p-4">
+            <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 sm:gap-4">
+              <div className="min-w-0 rounded-2xl bg-white p-3 sm:rounded-3xl sm:p-4">
                 <p className="text-xs font-semibold text-[var(--muted)] sm:text-sm">Friends online</p>
                 <p className="mt-2 font-display text-2xl font-bold sm:text-3xl lg:text-4xl">
                   {friends.filter((friend) => onlineUserIds.includes(friend.id)).length}
                 </p>
               </div>
-              <div className="rounded-[1.5rem] bg-white p-3 sm:p-4">
+              <div className="min-w-0 rounded-2xl bg-white p-3 sm:rounded-3xl sm:p-4">
                 <p className="text-xs font-semibold text-[var(--muted)] sm:text-sm">
                   Conversations ready
                 </p>
@@ -95,21 +95,21 @@ export function HomeDashboard() {
               </div>
             </div>
 
-            <div className="rounded-[1.5rem] bg-white p-3 sm:p-4">
-              <div className="flex items-center justify-between gap-3">
+            <div className="rounded-2xl bg-white p-3 sm:rounded-3xl sm:p-4">
+              <div className="flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between min-[420px]:gap-3">
                 <div className="min-w-0">
                   <p className="font-display text-base font-semibold sm:text-lg">Friends</p>
                   <p className="text-sm text-[var(--muted)] sm:text-base">Jump straight into a chat.</p>
                 </div>
                 <Link
                   href="/chat"
-                  className="inline-flex min-h-[44px] items-center py-2 text-sm font-semibold text-[var(--brand)]"
+                  className="inline-flex min-h-[44px] items-center self-start py-2 text-sm font-semibold text-[var(--brand)] min-[420px]:self-center"
                 >
                   Open chat
                 </Link>
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {friends.length === 0 ? (
                   <div className="sm:col-span-2 lg:col-span-3">
                     <EmptyState
@@ -122,7 +122,7 @@ export function HomeDashboard() {
                     <Link
                       key={friend.id}
                       href={`/chat?friend=${friend.id}`}
-                      className="flex min-h-[44px] items-center gap-3 rounded-xl border border-[var(--border)] bg-white p-3 transition hover:bg-gray-50 sm:p-4"
+                      className="flex min-h-[44px] min-w-0 items-center gap-3 rounded-xl border border-[var(--border)] bg-white p-3 transition hover:bg-gray-50 sm:p-4"
                     >
                       <Avatar
                         name={friend.displayName ?? friend.username}
@@ -145,14 +145,14 @@ export function HomeDashboard() {
           </section>
 
           <section className="space-y-4 sm:space-y-6">
-            <div className="rounded-[1.5rem] bg-white p-3 sm:p-4">
+            <div className="rounded-2xl bg-white p-3 sm:rounded-3xl sm:p-4">
               <p className="font-display text-base font-semibold sm:text-lg">Find people</p>
               <p className="mb-4 text-sm text-[var(--muted)] sm:text-base">
                 Search usernames and expand your circle.
               </p>
               <FriendSearch />
             </div>
-            <div className="rounded-[1.5rem] bg-white p-3 sm:p-4">
+            <div className="rounded-2xl bg-white p-3 sm:rounded-3xl sm:p-4">
               <p className="font-display text-base font-semibold sm:text-lg">Pending requests</p>
               <p className="mb-4 text-sm text-[var(--muted)] sm:text-base">
                 Respond to new connection requests.

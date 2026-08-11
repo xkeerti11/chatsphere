@@ -11,7 +11,7 @@ interface Props {
   callDuration: number
   onMute: () => void
   onEnd: () => void
-  remoteAudioRef: React.RefObject<HTMLAudioElement | null>
+  remoteAudioRef?: React.RefObject<HTMLAudioElement | null>
 }
 
 function formatDuration(seconds: number): string {
@@ -28,7 +28,6 @@ export function ActiveCallScreen({
   callDuration,
   onMute,
   onEnd,
-  remoteAudioRef,
 }: Props) {
   const statusText = {
     calling: 'Calling...',
@@ -39,90 +38,53 @@ export function ActiveCallScreen({
   }[callState]
 
   return (
-    <div className="fixed inset-0 z-[9998] 
-    flex flex-col items-center justify-center
-    bg-gradient-to-b from-gray-900 to-gray-800">
-      
-      {/* Hidden audio element */}
-      <audio 
-        ref={remoteAudioRef} 
-        autoPlay 
-        playsInline
-        className="hidden"
-      />
-
+    <div className="fixed inset-0 z-[9998] flex h-dvh min-w-0 flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-gray-900 to-gray-800 px-4 py-[max(1rem,env(safe-area-inset-top))]">
       {/* Remote user info */}
-      <div className="flex flex-col items-center 
-      gap-4 mb-12">
+      <div className="mb-8 flex min-w-0 flex-col items-center gap-4 sm:mb-12">
         <div className="relative">
           <Avatar
             name={remoteName}
             src={remotePic}
             size="xl"
-            className="h-28 w-28 text-3xl"
+            className="h-24 w-24 text-2xl sm:h-28 sm:w-28 sm:text-3xl"
           />
           {callState === 'connected' && (
-            <span className="absolute bottom-1 
-            right-1 h-4 w-4 rounded-full 
-            bg-green-500 border-2 border-white"/>
+            <span className="absolute bottom-1 right-1 h-4 w-4 rounded-full border-2 border-white bg-green-500" />
           )}
         </div>
-        <div className="text-center">
-          <p className="text-white text-2xl 
-          font-bold mb-2">
+        <div className="min-w-0 max-w-full text-center">
+          <p className="mb-2 max-w-[min(20rem,90vw)] truncate text-xl font-bold text-white sm:text-2xl">
             {remoteName}
           </p>
-          <p className={`text-sm font-medium
-            ${callState === 'connected' 
-              ? 'text-green-400' 
-              : 'text-gray-400'
-            }`}>
+          <p className={`text-sm font-medium ${callState === 'connected' ? 'text-green-400' : 'text-gray-400'}`}>
             {statusText}
           </p>
         </div>
       </div>
 
       {/* Call controls */}
-      <div className="flex items-center gap-6">
-        
+      <div className="flex items-center gap-4 sm:gap-6">
         {/* Mute button */}
         <button
           onClick={onMute}
-          className={`flex flex-col items-center 
-          gap-2 w-16 h-16 rounded-full 
-          flex items-center justify-center
-          transition-all active:scale-95
-          ${isMuted 
-            ? 'bg-white text-gray-900' 
-            : 'bg-white/20 text-white hover:bg-white/30'
+          className={`flex h-14 w-14 items-center justify-center rounded-full transition-all active:scale-95 sm:h-16 sm:w-16 ${
+            isMuted ? 'bg-white text-gray-900' : 'bg-white/20 text-white hover:bg-white/30'
           }`}
         >
-          {isMuted 
-            ? <MicOff size={24}/> 
-            : <Mic size={24}/>
-          }
+          {isMuted ? <MicOff size={24} /> : <Mic size={24} />}
         </button>
 
         {/* End call button */}
         <button
           onClick={onEnd}
-          className="flex items-center justify-center
-          w-20 h-20 rounded-full bg-red-500 
-          hover:bg-red-600 text-white shadow-lg
-          transition-all active:scale-95"
+          className="flex h-16 w-16 items-center justify-center rounded-full bg-red-500 text-white shadow-lg transition-all hover:bg-red-600 active:scale-95 sm:h-20 sm:w-20"
         >
-          <PhoneOff size={28}/>
+          <PhoneOff size={28} />
         </button>
-
       </div>
 
       {/* Mute label */}
-      {isMuted && (
-        <p className="mt-6 text-yellow-400 
-        text-sm font-medium">
-          🔇 Microphone muted
-        </p>
-      )}
+      {isMuted && <p className="mt-6 text-sm font-medium text-yellow-400">Microphone muted</p>}
     </div>
   )
 }

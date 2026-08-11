@@ -53,23 +53,23 @@ export function StoryBar({
 
   return (
     <>
-      <div className="flex gap-3 overflow-x-auto px-3 pb-2 scrollbar-hide sm:gap-4 sm:px-4">
+      <div className="flex min-w-0 gap-3 overflow-x-auto px-1 pb-2 scrollbar-hide sm:gap-4 sm:px-2">
         <button
-          className="flex min-h-[44px] flex-shrink-0 cursor-pointer flex-col items-center gap-1"
+          className="flex min-h-[44px] w-16 flex-shrink-0 cursor-pointer flex-col items-center gap-1 sm:w-[4.5rem]"
           onClick={() => inputRef.current?.click()}
           type="button"
         >
           <div className="gradient-brand flex h-14 w-14 items-center justify-center rounded-full text-white sm:h-16 sm:w-16">
             <Plus size={20} />
           </div>
-          <span className="w-14 truncate text-center text-xs sm:w-16">
+          <span className="w-full truncate text-center text-xs">
             {uploading ? "Uploading..." : "Add Story"}
           </span>
         </button>
         {groups.map((group, index) => (
           <button
             key={group.user.id}
-            className="flex min-h-[44px] flex-shrink-0 cursor-pointer flex-col items-center gap-1"
+            className="flex min-h-[44px] w-16 flex-shrink-0 cursor-pointer flex-col items-center gap-1 sm:w-[4.5rem]"
             onClick={() => setViewerIndex(index)}
             type="button"
           >
@@ -81,7 +81,7 @@ export function StoryBar({
                 className="h-full w-full rounded-full object-cover"
               />
             </div>
-            <span className="w-14 truncate text-center text-xs sm:w-16">
+            <span className="w-full truncate text-center text-xs">
               {group.user.id === user.id ? "Your Story" : group.user.displayName ?? group.user.username}
             </span>
           </button>

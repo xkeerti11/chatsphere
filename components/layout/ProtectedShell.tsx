@@ -34,6 +34,7 @@ export interface CallProps {
   rejectCall: () => void;
   endCall: () => void;
   toggleMute: () => void;
+  unlockAudio: () => void;
 }
 
 const CallContext = createContext<CallProps | null>(null);
@@ -162,6 +163,7 @@ export function ProtectedShell({
     rejectCall: rejectGlobalCall,
     endCall: endGlobalCall,
     toggleMute: toggleGlobalMute,
+    unlockAudio: unlockGlobalAudio,
     handleIncomingCall: handleGlobalIncomingCall,
     handleCallAccepted,
     handleCallRejected,
@@ -329,8 +331,8 @@ export function ProtectedShell({
   // ── Loading state ──────────────────────────────────────────────────────────
   if (!hydrated || !user) {
     return (
-      <div className="flex h-screen items-center justify-center overflow-hidden bg-gray-50 p-4 sm:p-6">
-        <div className="app-card w-full max-w-md rounded-[1.5rem] p-6 text-center sm:p-8">
+      <div className="flex min-h-dvh items-center justify-center overflow-hidden bg-gray-50 p-4 sm:p-6">
+        <div className="app-card w-full max-w-md rounded-3xl p-5 text-center sm:p-8">
           <p className="font-display text-lg font-semibold sm:text-xl">Loading ChatSphere</p>
           <p className="mt-2 text-sm text-[var(--muted)] sm:text-base">
             Preparing your conversations and stories.
@@ -354,13 +356,15 @@ export function ProtectedShell({
     rejectCall: rejectGlobalCall,
     endCall: endGlobalCall,
     toggleMute: toggleGlobalMute,
+    unlockAudio: unlockGlobalAudio,
   };
 
   return (
     <CallContext.Provider value={callContextValue}>
-      <div className="flex h-screen overflow-hidden bg-gray-50">
-        <aside className="hidden h-full w-64 flex-shrink-0 flex-col overflow-y-auto border-r bg-white md:flex lg:w-72">
-          <div className="gradient-brand rounded-[1.25rem] p-4 text-white lg:p-5">
+      <audio ref={globalRemoteAudioRef} autoPlay playsInline className="hidden" />
+      <div className="flex h-dvh min-w-0 overflow-hidden bg-gray-50">
+        <aside className="hidden h-full w-64 flex-shrink-0 flex-col overflow-y-auto border-r bg-white p-3 md:flex lg:w-72 lg:p-4">
+          <div className="gradient-brand rounded-3xl p-4 text-white lg:p-5">
             <p className="font-display text-xl font-bold lg:text-2xl">ChatSphere</p>
             <p className="mt-1 text-xs text-white/80 sm:text-sm">Connect. Chat. Share.</p>
             <div className="mt-5 flex items-center gap-3 rounded-2xl bg-white/12 p-3">
@@ -423,13 +427,13 @@ export function ProtectedShell({
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex-1 overflow-hidden pb-16 md:pb-0">
-            <main className="app-card flex h-full min-h-0 flex-col overflow-hidden rounded-none md:m-4 md:rounded-[1.5rem] lg:m-6">
-              <header className="border-b border-[var(--border)] px-3 py-3 sm:px-4 sm:py-4 lg:px-6">
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <main className="flex h-full min-h-0 flex-col overflow-hidden bg-white md:m-4 md:rounded-3xl md:border md:border-[var(--border)] md:bg-[var(--surface)] md:shadow-[var(--shadow)] lg:m-6">
+              <header className="shrink-0 border-b border-[var(--border)] bg-white/90 px-3 py-3 backdrop-blur sm:px-4 sm:py-4 lg:px-6">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-display text-lg font-bold sm:text-xl lg:text-2xl">{title}</p>
-                    <p className="text-xs text-[var(--muted)] sm:text-sm">
+                    <p className="truncate font-display text-lg font-bold sm:text-xl lg:text-2xl">{title}</p>
+                    <p className="hidden text-xs text-[var(--muted)] min-[380px]:block sm:text-sm">
                       Real-time conversations with your circle.
                     </p>
                   </div>
@@ -460,7 +464,7 @@ export function ProtectedShell({
                   </div>
                 </div>
               </header>
-              <div className="flex-1 min-h-0 overflow-y-auto pb-16 md:pb-0">{children}</div>
+              <div className="min-h-0 flex-1 overflow-y-auto app-bottom-nav-offset">{children}</div>
             </main>
           </div>
         </div>
@@ -471,6 +475,7 @@ export function ProtectedShell({
             callerName={globalRemoteName}
             callerPic={globalRemotePic}
             onAccept={() => {
+              unlockGlobalAudio();
               void acceptGlobalCall();
               if (pathname !== "/chat") {
                 router.push("/chat");
@@ -499,7 +504,7 @@ export function ProtectedShell({
         {showNotifications && (
           <div
             ref={notifRef}
-            className="fixed inset-x-4 bottom-20 z-50 max-h-96 overflow-y-auto rounded-2xl border bg-white shadow-xl md:inset-x-auto md:right-10 md:top-24 md:w-80 md:bottom-auto"
+            className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 max-h-[min(24rem,calc(100dvh-7rem))] overflow-y-auto rounded-2xl border bg-white shadow-xl sm:inset-x-6 md:inset-x-auto md:bottom-auto md:right-10 md:top-24 md:w-80"
           >
             <div className="flex items-center justify-between border-b px-4 py-3">
               <h3 className="text-sm font-semibold">Notifications</h3>
@@ -524,7 +529,7 @@ export function ProtectedShell({
                     setTotalUnreadMessages(0);
                     router.push("/chat");
                   }}
-                  className="flex cursor-pointer items-start gap-3 border-b px-4 py-3 transition-colors hover:bg-gray-50 last:border-b-0"
+                  className="flex min-w-0 cursor-pointer items-start gap-3 border-b px-4 py-3 transition-colors hover:bg-gray-50 last:border-b-0"
                 >
                   <Avatar
                     name={notif.fromUsername || "Someone"}
@@ -553,11 +558,11 @@ export function ProtectedShell({
           </div>
         )}
 
-        <nav className="pb-safe fixed bottom-0 left-0 right-0 z-50 flex border-t bg-white md:hidden">
+        <nav className="pb-safe fixed bottom-0 left-0 right-0 z-50 flex border-t bg-white/95 shadow-[0_-12px_30px_rgba(15,23,42,0.08)] backdrop-blur md:hidden">
           <Link
             href="/"
             aria-label="Home"
-            className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 py-2 transition ${
+            className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2 transition ${
               pathname === "/" ? "bg-[var(--brand-soft)] text-[var(--brand)]" : "text-[var(--muted)]"
             }`}
           >
@@ -571,7 +576,7 @@ export function ProtectedShell({
               setTotalUnreadMessages(0);
               router.push("/chat");
             }}
-            className={`relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 py-2 transition ${
+            className={`relative flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2 transition ${
               pathname === "/chat" ? "bg-[var(--brand-soft)] text-[var(--brand)]" : "text-[var(--muted)]"
             }`}
           >
@@ -592,7 +597,7 @@ export function ProtectedShell({
               setShowNotifications(!showNotifications);
               setUnreadCount(0);
             }}
-            className="relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 py-2 text-[var(--muted)] transition"
+            className="relative flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2 text-[var(--muted)] transition"
           >
             <Bell size={24} className="h-6 w-6 shrink-0" />
             {unreadCount > 0 && (
@@ -605,7 +610,7 @@ export function ProtectedShell({
           <Link
             href="/stories"
             aria-label="Stories"
-            className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 py-2 transition ${
+            className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2 transition ${
               pathname === "/stories"
                 ? "bg-[var(--brand-soft)] text-[var(--brand)]"
                 : "text-[var(--muted)]"
@@ -617,7 +622,7 @@ export function ProtectedShell({
           <Link
             href="/settings"
             aria-label="Settings"
-            className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 py-2 transition ${
+            className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2 transition ${
               pathname === "/settings"
                 ? "bg-[var(--brand-soft)] text-[var(--brand)]"
                 : "text-[var(--muted)]"

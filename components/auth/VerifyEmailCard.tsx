@@ -67,7 +67,7 @@ export function VerifyEmailCard() {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-[1.5rem] bg-[var(--brand-soft)] p-5 text-sm text-[var(--brand)]">
+      <div className="rounded-2xl bg-[var(--brand-soft)] p-4 text-sm text-[var(--brand)] sm:p-5">
         {verified
           ? "Your email is verified. You can now login."
           : verifying

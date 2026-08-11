@@ -16,14 +16,13 @@ export function IncomingCallPopup({
   onReject 
 }: Props) {
   return (
-    <div className="fixed inset-x-4 top-4 z-[9999] 
-    md:inset-x-auto md:right-4 md:w-80">
+    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[9999] sm:inset-x-4 md:inset-x-auto md:right-4 md:w-80">
       <div className="bg-gray-900 text-white 
       rounded-2xl shadow-2xl p-4 border 
       border-gray-700">
         
         {/* Animated ring indicator */}
-        <div className="flex items-center gap-3 mb-4">
+        <div className="mb-4 flex min-w-0 items-center gap-3">
           <div className="relative">
             <Avatar
               name={callerName}
@@ -36,23 +35,22 @@ export function IncomingCallPopup({
             rounded-full animate-ping 
             bg-green-400 opacity-30"/>
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-xs text-gray-400 
             mb-0.5">
               Incoming audio call
             </p>
-            <p className="font-semibold text-lg 
-            leading-tight">
+            <p className="truncate text-lg font-semibold leading-tight">
               {callerName}
             </p>
           </div>
         </div>
 
         {/* Accept / Reject buttons */}
-        <div className="flex gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <button
             onClick={onReject}
-            className="flex-1 flex items-center 
+            className="flex min-h-[44px] min-w-0 items-center 
             justify-center gap-2 bg-red-500 
             hover:bg-red-600 text-white rounded-xl 
             py-3 font-medium transition-colors
@@ -63,7 +61,7 @@ export function IncomingCallPopup({
           </button>
           <button
             onClick={onAccept}
-            className="flex-1 flex items-center 
+            className="flex min-h-[44px] min-w-0 items-center 
             justify-center gap-2 bg-green-500 
             hover:bg-green-600 text-white rounded-xl 
             py-3 font-medium transition-colors
