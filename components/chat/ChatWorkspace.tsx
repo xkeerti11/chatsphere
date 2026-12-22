@@ -316,7 +316,6 @@ function ChatWorkspaceInner() {
       fileType: payload.fileType ?? null,
     });
     addMessage(data.message);
-    socket?.emit("send_message", { to: selectedFriend.id, message: data.message });
   }
 
   function handleTypingChange(isTyping: boolean) {

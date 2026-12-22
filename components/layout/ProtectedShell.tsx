@@ -256,7 +256,6 @@ export function ProtectedShell({
       callerPic?: string;
       offer: RTCSessionDescriptionInit;
     }) => {
-      console.log("Global incoming call:", data);
       handleGlobalIncomingCall(data);
     };
 

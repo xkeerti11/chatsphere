@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { LoaderCircle } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -12,6 +13,8 @@ import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { loginSchema } from "@/lib/validations";
 import { useAuthStore } from "@/stores/useAuthStore";
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
 function ExpiredMessage() {
   const searchParams = useSearchParams();
@@ -28,13 +31,17 @@ function ExpiredMessage() {
 function LoginPageForm() {
   const router = useRouter();
   const setAuth = useAuthStore((state) => state.setAuth);
+  const turnstileRef = useRef<TurnstileInstance | null>(null);
+  const resendTurnstileRef = useRef<TurnstileInstance | null>(null);
   const resendIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ email: "", password: "" });
+  const [captchaToken, setCaptchaToken] = useState("");
   const [unverifiedEmail, setUnverifiedEmail] = useState("");
   const [showResend, setShowResend] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  const [resendCaptchaToken, setResendCaptchaToken] = useState("");
 
   useEffect(() => {
     return () => {
@@ -43,6 +50,16 @@ function LoginPageForm() {
       }
     };
   }, []);
+
+  function resetCaptcha() {
+    setCaptchaToken("");
+    turnstileRef.current?.reset();
+  }
+
+  function resetResendCaptcha() {
+    setResendCaptchaToken("");
+    resendTurnstileRef.current?.reset();
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -61,17 +78,23 @@ function LoginPageForm() {
       return;
     }
 
+    if (!captchaToken) {
+      return;
+    }
+
     setLoading(true);
 
     try {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed.data),
+        body: JSON.stringify({ ...parsed.data, captchaToken }),
       });
       const data = await response.json();
 
       if (!data.success) {
+        resetCaptcha();
+
         if (data.needsVerification) {
           setUnverifiedEmail(data.email ?? parsed.data.email);
           setShowResend(true);
@@ -99,6 +122,7 @@ function LoginPageForm() {
 
       throw new Error(data.error ?? "Login failed");
     } catch (error) {
+      resetCaptcha();
       toast.error(error instanceof Error ? error.message : "Unable to login", {
         id: "login-error",
       });
@@ -108,7 +132,7 @@ function LoginPageForm() {
   }
 
   async function handleResendVerification() {
-    if (!unverifiedEmail) return;
+    if (!unverifiedEmail || !resendCaptchaToken) return;
 
     setResendLoading(true);
 
@@ -116,11 +140,15 @@ function LoginPageForm() {
       const response = await fetch("/api/auth/resend-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: unverifiedEmail }),
+        body: JSON.stringify({
+          email: unverifiedEmail,
+          captchaToken: resendCaptchaToken,
+        }),
       });
       const data = await response.json();
 
       if (data.success) {
+        resetResendCaptcha();
         toast.success("Verification email sent! Check your inbox.", {
           id: "resend-success",
         });
@@ -146,11 +174,13 @@ function LoginPageForm() {
 
         router.push(`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`);
       } else {
+        resetResendCaptcha();
         toast.error(data.error || "Failed to send email", {
           id: "resend-err",
         });
       }
     } catch {
+      resetResendCaptcha();
       toast.error("Network error", { id: "net-err" });
     } finally {
       setResendLoading(false);
@@ -183,7 +213,17 @@ function LoginPageForm() {
           </Link>
         </div>
 
-        <Button className="w-full justify-center" disabled={loading} type="submit">
+        <div className="flex justify-center">
+          <Turnstile
+            ref={turnstileRef}
+            siteKey={TURNSTILE_SITE_KEY}
+            onSuccess={(token) => setCaptchaToken(token)}
+            onExpire={() => setCaptchaToken("")}
+            onError={() => setCaptchaToken("")}
+          />
+        </div>
+
+        <Button className="w-full justify-center" disabled={loading || !captchaToken} type="submit">
           {loading ? <LoaderCircle className="animate-spin" size={18} /> : null}
           Login
         </Button>
@@ -198,14 +238,25 @@ function LoginPageForm() {
           {resendTimer > 0 ? (
             <p className="text-sm text-gray-400">Resend available in {resendTimer}s</p>
           ) : (
-            <button
-              onClick={handleResendVerification}
-              disabled={resendLoading}
-              className="w-full rounded-xl bg-yellow-500 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-yellow-600 disabled:opacity-50"
-              type="button"
-            >
-              {resendLoading ? "Sending..." : "Resend Verification Email"}
-            </button>
+            <div className="space-y-3">
+              <div className="flex justify-center">
+                <Turnstile
+                  ref={resendTurnstileRef}
+                  siteKey={TURNSTILE_SITE_KEY}
+                  onSuccess={(token) => setResendCaptchaToken(token)}
+                  onExpire={() => setResendCaptchaToken("")}
+                  onError={() => setResendCaptchaToken("")}
+                />
+              </div>
+              <button
+                onClick={handleResendVerification}
+                disabled={resendLoading || !resendCaptchaToken}
+                className="w-full rounded-xl bg-yellow-500 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-yellow-600 disabled:opacity-50"
+                type="button"
+              >
+                {resendLoading ? "Sending..." : "Resend Verification Email"}
+              </button>
+            </div>
           )}
         </div>
       ) : null}

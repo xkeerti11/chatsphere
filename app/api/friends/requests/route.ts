@@ -1,17 +1,13 @@
-import { NextRequest } from "next/server";
-import { authenticateRequest, unauthorized } from "@/lib/auth";
 import { ok } from "@/lib/api";
+import { withAuth } from "@/lib/middleware";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
-  const auth = await authenticateRequest(request);
-  if ("error" in auth) return unauthorized(auth.error, auth.status);
-
+export const GET = withAuth(async (_request, user) => {
   const requests = await prisma.friendRequest.findMany({
     where: {
-      receiverId: auth.user.id,
+      receiverId: user.id,
       status: "pending",
     },
     include: {
@@ -31,4 +27,4 @@ export async function GET(request: NextRequest) {
     success: true,
     requests,
   });
-}
+});

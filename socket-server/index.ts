@@ -10,7 +10,10 @@ const adapter = new PrismaPg({
 });
 const prisma = new PrismaClient({ adapter });
 const connectedUsers = new Map<string, Set<string>>();
-const allowedOrigin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+const allowedOrigin =
+  process.env.CLIENT_URL ??
+  process.env.NEXT_PUBLIC_APP_URL ??
+  (process.env.NODE_ENV !== "production" ? "http://localhost:3000" : "");
 
 function getOnlineUserIds() {
   return [...connectedUsers.keys()];

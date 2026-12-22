@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node scripts/dev-all.mjs",
     "dev:web": "next dev",
-    "dev:socket": "tsx watch socket-server/index.ts",
+    "dev:socket": "node --env-file=socket-server/.env socket-server/index.js",
     "build": "prisma generate && next build",
     "build:socket": "tsc --project tsconfig.socket.json --noEmit",
     "postinstall": "prisma generate",
@@ -16,12 +16,16 @@
     "validate": "npm run lint && npm run typecheck && npm run build:socket"
   },
   "dependencies": {
+    "@marsidev/react-turnstile": "^1.7.0",
     "@prisma/adapter-pg": "^7.5.0",
     "@prisma/client": "^7.5.0",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "axios": "^1.13.6",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.9.0",
     "date-fns": "^4.1.0",
+    "file-type": "^22.4.0",
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^0.577.0",
     "next": "16.2.1",
@@ -33,6 +37,7 @@
     "react-hot-toast": "^2.6.0",
     "socket.io": "^4.8.3",
     "socket.io-client": "^4.8.3",
+    "zod": "^4.6.7",
     "zustand": "^5.0.12"
   },
   "devDependencies": {

@@ -1,9 +1,21 @@
 import { NextResponse } from "next/server";
+import { withAuth } from "@/lib/middleware";
 
 export const runtime = "nodejs";
 
-export async function GET() {
-  const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL ?? "http://localhost:3001";
+export const GET = withAuth(async () => {
+  const socketUrl = (
+    process.env.SOCKET_URL ||
+    process.env.NEXT_PUBLIC_SOCKET_URL ||
+    (process.env.NODE_ENV !== "production" ? "http://localhost:3001" : "")
+  ).replace(/\/+$/, "");
+
+  if (!socketUrl) {
+    return NextResponse.json({
+      available: false,
+    });
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2000);
 
@@ -23,4 +35,4 @@ export async function GET() {
   } finally {
     clearTimeout(timeout);
   }
-}
+});
