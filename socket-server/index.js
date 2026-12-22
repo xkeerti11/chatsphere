@@ -1,188 +1,408 @@
+const crypto = require("crypto");
 const { createServer } = require("http");
+const jwt = require("jsonwebtoken");
 const { Server } = require("socket.io");
+
+function readRequiredSecret(name) {
+  const value = process.env[name];
+  if (!value || value.trim().length < 32) {
+    throw new Error(`${name} environment variable must be set and at least 32 characters long`);
+  }
+  return value;
+}
+
+const isProduction = process.env.NODE_ENV === "production";
+const JWT_SECRET = readRequiredSecret("JWT_SECRET");
+const INTERNAL_SECRET = readRequiredSecret("INTERNAL_SECRET");
+const CLIENT_URL = process.env.CLIENT_URL ? process.env.CLIENT_URL.trim() : "";
+
+if (isProduction && !CLIENT_URL) {
+  throw new Error("CLIENT_URL environment variable must be set in production");
+}
+
+const allowedOrigins = CLIENT_URL ? [CLIENT_URL] : [];
+
+const MAX_HTTP_BODY_BYTES = 1e6; // 1MB
+const MAX_SIGNAL_BYTES = 20 * 1024; // 20KB
+const RATE_LIMIT_MAX_EVENTS = 30;
+const RATE_LIMIT_WINDOW_MS = 10_000;
 
 const connectedUsers = new Map();
 
-function getOnlineUserIds() {
-  return Array.from(connectedUsers.keys());
+function sha256(value) {
+  return crypto.createHash("sha256").update(value, "utf8").digest();
 }
 
-const httpServer = createServer((request, response) => {
-  if (request.url === "/notify-friend-request" && request.method === "POST") {
-    let body = "";
+function hasValidInternalSecret(request) {
+  const headerValue = request.headers["x-internal-secret"];
+  if (typeof headerValue !== "string" || headerValue.length === 0) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(sha256(headerValue), sha256(INTERNAL_SECRET));
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isValidSignalPayload(value) {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+
+  try {
+    return Buffer.byteLength(JSON.stringify(value), "utf8") < MAX_SIGNAL_BYTES;
+  } catch {
+    return false;
+  }
+}
+
+function sendJson(response, statusCode, body) {
+  response.writeHead(statusCode, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end(JSON.stringify(body));
+}
+
+function readJsonBody(request, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
 
     request.on("data", (chunk) => {
-      body += chunk;
+      if (settled) return;
+
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        const err = new Error("Payload too large");
+        err.statusCode = 413;
+        request.destroy();
+        reject(err);
+        return;
+      }
+
+      chunks.push(chunk);
     });
 
     request.on("end", () => {
+      if (settled) return;
+      settled = true;
+
       try {
-        const { to, from } = JSON.parse(body);
-        const receiverSocketIds = connectedUsers.get(to);
-
-        if (receiverSocketIds) {
-          io.to([...receiverSocketIds]).emit("new_notification", {
-            type: "friend_request",
-            fromUserId: from.id,
-            fromUsername: from.username,
-            fromProfilePic: from.profilePic,
-            text: `${from.username} sent you a friend request`,
-            timestamp: new Date().toISOString(),
-          });
-        }
-
-        response.writeHead(200, {
-          "Content-Type": "application/json",
-        });
-        response.end(JSON.stringify({ ok: true }));
-      } catch (e) {
-        response.writeHead(500);
-        response.end();
+        const raw = Buffer.concat(chunks).toString("utf8");
+        resolve(JSON.parse(raw));
+      } catch {
+        const err = new Error("Invalid JSON");
+        err.statusCode = 400;
+        reject(err);
       }
     });
 
-    return;
-  }
-
-  if (request.url === "/health") {
-    response.writeHead(200, {
-      "Content-Type": "application/json",
+    request.on("error", () => {
+      if (settled) return;
+      settled = true;
+      const err = new Error("Request error");
+      err.statusCode = 400;
+      reject(err);
     });
-    response.end(JSON.stringify({ ok: true }));
+  });
+}
+
+const httpServer = createServer(async (request, response) => {
+  let pathname = "/";
+  try {
+    pathname = new URL(request.url || "/", "http://localhost").pathname;
+  } catch {
+    sendJson(response, 400, { ok: false, error: "Invalid request" });
     return;
   }
 
-  response.writeHead(404);
-  response.end();
+  // Trust-proxy-safe health endpoint: does not trust or expose forwarded IP/host headers.
+  if (pathname === "/health") {
+    if (request.method === "HEAD") {
+      response.writeHead(200, {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end();
+      return;
+    }
+
+    if (request.method !== "GET") {
+      sendJson(response, 405, { ok: false, error: "Method not allowed" });
+      return;
+    }
+
+    sendJson(response, 200, { ok: true });
+    return;
+  }
+
+  if (pathname === "/internal/emit-message" && request.method === "POST") {
+    if (!hasValidInternalSecret(request)) {
+      sendJson(response, 401, { ok: false, error: "Unauthorized" });
+      return;
+    }
+
+    try {
+      const payload = await readJsonBody(request, MAX_HTTP_BODY_BYTES);
+      if (!isPlainObject(payload) || !isNonEmptyString(payload.to) || !isPlainObject(payload.message)) {
+        sendJson(response, 400, { ok: false, error: "Invalid payload" });
+        return;
+      }
+
+      const { to, message } = payload;
+      const receiverSocketIds = connectedUsers.get(to);
+
+      if (receiverSocketIds && receiverSocketIds.size > 0) {
+        const { senderUsername, senderProfilePic, ...messageDto } = message;
+
+        io.to([...receiverSocketIds]).emit("receive_message", messageDto);
+        io.to([...receiverSocketIds]).emit("new_notification", {
+          type: "message",
+          fromUserId: typeof messageDto.senderId === "string" ? messageDto.senderId : "",
+          fromUsername: typeof senderUsername === "string" && senderUsername.trim().length > 0
+            ? senderUsername
+            : "Someone",
+          fromProfilePic: typeof senderProfilePic === "string" ? senderProfilePic : null,
+          text: typeof messageDto.text === "string" && messageDto.text.length > 0
+            ? messageDto.text.substring(0, 50)
+            : "Sent you a file",
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      sendJson(response, 200, { ok: true });
+    } catch (error) {
+      const statusCode = error && typeof error.statusCode === "number" ? error.statusCode : 500;
+      sendJson(response, statusCode, {
+        ok: false,
+        error: statusCode === 413 ? "Payload too large" : statusCode === 400 ? "Invalid payload" : "Internal server error",
+      });
+    }
+    return;
+  }
+
+  if (pathname === "/notify-friend-request" && request.method === "POST") {
+    if (!hasValidInternalSecret(request)) {
+      sendJson(response, 401, { ok: false, error: "Unauthorized" });
+      return;
+    }
+
+    try {
+      const payload = await readJsonBody(request, MAX_HTTP_BODY_BYTES);
+      if (
+        !isPlainObject(payload) ||
+        !isNonEmptyString(payload.to) ||
+        !isPlainObject(payload.from) ||
+        !isNonEmptyString(payload.from.id) ||
+        !isNonEmptyString(payload.from.username)
+      ) {
+        sendJson(response, 400, { ok: false, error: "Invalid payload" });
+        return;
+      }
+
+      const { to, from } = payload;
+      const receiverSocketIds = connectedUsers.get(to);
+
+      if (receiverSocketIds && receiverSocketIds.size > 0) {
+        io.to([...receiverSocketIds]).emit("new_notification", {
+          type: "friend_request",
+          fromUserId: from.id,
+          fromUsername: from.username,
+          fromProfilePic: typeof from.profilePic === "string" ? from.profilePic : null,
+          text: `${from.username} sent you a friend request`,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      sendJson(response, 200, { ok: true });
+    } catch (error) {
+      const statusCode = error && typeof error.statusCode === "number" ? error.statusCode : 500;
+      sendJson(response, statusCode, {
+        ok: false,
+        error: statusCode === 413 ? "Payload too large" : statusCode === 400 ? "Invalid payload" : "Internal server error",
+      });
+    }
+    return;
+  }
+
+  sendJson(response, 404, { ok: false, error: "Not found" });
 });
 
 const io = new Server(httpServer, {
+  maxHttpBufferSize: 1e6,
   cors: {
-    origin: process.env.NEXT_PUBLIC_APP_URL || process.env.CLIENT_URL || "http://localhost:3000",
+    origin: allowedOrigins,
     methods: ["GET", "POST"],
     credentials: true,
   },
 });
 
+io.use((socket, next) => {
+  try {
+    const auth = socket.handshake.auth;
+    const token = auth && typeof auth.token === "string" ? auth.token.trim() : "";
+
+    if (!token) {
+      return next(new Error("unauthorized"));
+    }
+
+    const decoded = jwt.verify(token, JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
+
+    if (
+      typeof decoded !== "object" ||
+      decoded === null ||
+      !isNonEmptyString(decoded.userId)
+    ) {
+      return next(new Error("unauthorized"));
+    }
+
+    socket.data.userId = decoded.userId;
+    return next();
+  } catch {
+    return next(new Error("unauthorized"));
+  }
+});
+
 io.on("connection", (socket) => {
-  socket.on("join", ({ userId }) => {
-    if (!userId) return;
+  const authenticatedUserId = socket.data.userId;
 
-    connectedUsers.delete(userId);
+  let windowStart = Date.now();
+  let eventCount = 0;
 
-    const freshSet = new Set([socket.id]);
-    connectedUsers.set(userId, freshSet);
-    socket.userId = userId;
+  socket.use((_packet, next) => {
+    const now = Date.now();
+    if (now - windowStart >= RATE_LIMIT_WINDOW_MS) {
+      windowStart = now;
+      eventCount = 0;
+    }
+
+    eventCount += 1;
+    if (eventCount > RATE_LIMIT_MAX_EVENTS) {
+      socket.disconnect(true);
+      return;
+    }
+
+    next();
+  });
+
+  // Ignore client-supplied userId and always register socket.data.userId.
+  socket.on("join", () => {
+    if (!isNonEmptyString(authenticatedUserId)) return;
+
+    const userSockets = connectedUsers.get(authenticatedUserId) ?? new Set();
+    userSockets.add(socket.id);
+    connectedUsers.set(authenticatedUserId, userSockets);
 
     socket.emit("presence_snapshot", {
       userIds: Array.from(connectedUsers.keys()),
     });
 
-    socket.broadcast.emit("user_online", { userId });
-
-    console.log(`JOIN: ${userId} -> socketId: ${socket.id}`);
-    console.log(`Total users: ${connectedUsers.size}`);
-    console.log("All users:", Array.from(connectedUsers.keys()));
+    socket.broadcast.emit("user_online", { userId: authenticatedUserId });
   });
 
-  socket.on("send_message", ({ to, message }) => {
+  socket.on("typing", (payload) => {
+    if (!isPlainObject(payload) || !isNonEmptyString(payload.to)) return;
+
+    const to = payload.to;
+    const from = authenticatedUserId;
     const receiverSocketIds = connectedUsers.get(to);
 
-    console.log(
-      `Sending to ${to}, socketIds:`,
-      receiverSocketIds ? [...receiverSocketIds] : "NOT FOUND"
-    );
-
     if (receiverSocketIds && receiverSocketIds.size > 0) {
-      io.to([...receiverSocketIds]).emit("receive_message", message);
-      io.to([...receiverSocketIds]).emit("new_notification", {
-        type: "message",
-        fromUserId: message.senderId,
-        fromUsername: message.senderUsername || "Someone",
-        fromProfilePic: message.senderProfilePic || null,
-        text: message.text ? message.text.substring(0, 50) : "Sent you a file",
-        timestamp: new Date().toISOString(),
+      io.to([...receiverSocketIds]).emit("user_typing", {
+        from,
+        to,
+        isTyping: Boolean(payload.isTyping),
       });
     }
   });
 
-  socket.on("typing", ({ to, from, isTyping }) => {
+  socket.on("seen", (payload) => {
+    if (!isPlainObject(payload) || !isNonEmptyString(payload.to)) return;
+
+    const to = payload.to;
+    const from = authenticatedUserId;
+    const messageId = typeof payload.messageId === "string" ? payload.messageId : undefined;
     const receiverSocketIds = connectedUsers.get(to);
 
-    if (receiverSocketIds) {
-      io.to([...receiverSocketIds]).emit("user_typing", { from, to, isTyping });
-    }
-  });
-
-  socket.on("seen", ({ to, from, messageId }) => {
-    const receiverSocketIds = connectedUsers.get(to);
-
-    if (receiverSocketIds) {
+    if (receiverSocketIds && receiverSocketIds.size > 0) {
       io.to([...receiverSocketIds]).emit("message_seen", { to, from, messageId });
     }
   });
 
   // ─── CALL SIGNALING EVENTS ───────────────────────
 
-  // Step 1: Caller initiates call
-  socket.on("call:initiate", ({ to, from, offer, callerName, callerPic }) => {
-    console.log(`CALL: ${from} -> ${to}`);
-    console.log(
-      "connectedUsers:",
-      JSON.stringify(
-        Array.from(connectedUsers.entries()).map(([userId, sockets]) => ({
-          userId,
-          sockets: [...sockets],
-        }))
-      )
-    );
+  socket.on("call:initiate", (payload) => {
+    if (!isPlainObject(payload) || !isNonEmptyString(payload.to)) return;
+    if (!isValidSignalPayload(payload.offer)) return;
+
+    const to = payload.to;
+    const from = authenticatedUserId;
+    const callerName =
+      typeof payload.callerName === "string" ? payload.callerName.slice(0, 100) : "Someone";
+    const callerPic =
+      typeof payload.callerPic === "string" ? payload.callerPic.slice(0, 2048) : undefined;
 
     const receiverSockets = connectedUsers.get(to);
 
     if (!receiverSockets || receiverSockets.size === 0) {
-      console.log(`CALL FAILED: ${to} not found`);
       socket.emit("call:unavailable", { userId: to });
       return;
     }
 
-    console.log("CALL SENDING to sockets:", [...receiverSockets]);
     io.to([...receiverSockets]).emit("call:incoming", {
       from,
       callerName,
       callerPic,
-      offer,
+      offer: payload.offer,
     });
-    console.log(`CALL SENT to ${to}`);
   });
 
-  // Step 2: Receiver accepts call
-  socket.on("call:accept", ({ to, answer }) => {
-    const sockets = connectedUsers.get(to);
-    if (sockets) {
-      io.to([...sockets]).emit("call:accepted", { answer });
+  socket.on("call:accept", (payload) => {
+    if (!isPlainObject(payload) || !isNonEmptyString(payload.to)) return;
+    if (!isValidSignalPayload(payload.answer)) return;
+
+    const sockets = connectedUsers.get(payload.to);
+    if (sockets && sockets.size > 0) {
+      io.to([...sockets]).emit("call:accepted", { answer: payload.answer });
     }
   });
 
-  // Step 3: Receiver rejects call
-  socket.on("call:reject", ({ to }) => {
-    const sockets = connectedUsers.get(to);
-    if (sockets) {
+  socket.on("call:reject", (payload) => {
+    if (!isPlainObject(payload) || !isNonEmptyString(payload.to)) return;
+
+    const sockets = connectedUsers.get(payload.to);
+    if (sockets && sockets.size > 0) {
       io.to([...sockets]).emit("call:rejected");
     }
   });
 
-  // Step 4: ICE candidates exchange
-  socket.on("call:ice-candidate", ({ to, candidate }) => {
-    const sockets = connectedUsers.get(to);
-    if (sockets) {
-      io.to([...sockets]).emit("call:ice-candidate", { candidate });
+  socket.on("call:ice-candidate", (payload) => {
+    if (!isPlainObject(payload) || !isNonEmptyString(payload.to)) return;
+    if (!isValidSignalPayload(payload.candidate)) return;
+
+    const sockets = connectedUsers.get(payload.to);
+    if (sockets && sockets.size > 0) {
+      io.to([...sockets]).emit("call:ice-candidate", { candidate: payload.candidate });
     }
   });
 
-  // Step 5: End call
-  socket.on("call:end", ({ to }) => {
-    const sockets = connectedUsers.get(to);
-    if (sockets) {
+  socket.on("call:end", (payload) => {
+    if (!isPlainObject(payload) || !isNonEmptyString(payload.to)) return;
+
+    const sockets = connectedUsers.get(payload.to);
+    if (sockets && sockets.size > 0) {
       io.to([...sockets]).emit("call:ended");
     }
   });
@@ -190,17 +410,14 @@ io.on("connection", (socket) => {
   // ─────────────────────────────────────────────────
 
   socket.on("disconnect", () => {
-    const userId = socket.userId;
+    if (!isNonEmptyString(authenticatedUserId)) return;
 
-    if (!userId) return;
-
-    const userSockets = connectedUsers.get(userId);
+    const userSockets = connectedUsers.get(authenticatedUserId);
     if (userSockets) {
       userSockets.delete(socket.id);
       if (userSockets.size === 0) {
-        connectedUsers.delete(userId);
-        io.emit("user_offline", { userId });
-        console.log(`User offline: ${userId}`);
+        connectedUsers.delete(authenticatedUserId);
+        io.emit("user_offline", { userId: authenticatedUserId });
       }
     }
   });
@@ -218,7 +435,7 @@ httpServer.on("error", (error) => {
     process.exit(1);
   }
 
-  console.error("Socket server failed to start.", error);
+  console.error("Socket server failed to start.");
   process.exit(1);
 });
 

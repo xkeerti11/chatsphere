@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { authenticateRequest, serializeUser, unauthorized } from "@/lib/auth";
+import { serializeUser } from "@/lib/auth";
+import { withAuth } from "@/lib/middleware";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -58,16 +59,13 @@ type FriendListItem = ReturnType<typeof serializeUser> & {
   friendshipStatus: FriendshipWithUsers["status"];
 };
 
-export async function GET(request: NextRequest) {
+export const GET = withAuth(async (_request, user) => {
   try {
-    const auth = await authenticateRequest(request);
-    if ("error" in auth) return unauthorized(auth.error, auth.status);
-
     let blocks: Array<{ blockerId: string; blockedId: string }> = [];
     try {
       blocks = await prisma.block.findMany({
         where: {
-          OR: [{ blockerId: auth.user.id }, { blockedId: auth.user.id }],
+          OR: [{ blockerId: user.id }, { blockedId: user.id }],
         },
         select: {
           blockerId: true,
@@ -86,7 +84,7 @@ export async function GET(request: NextRequest) {
     }
 
     const blockedIds = blocks.map((item) =>
-      item.blockerId === auth.user.id ? item.blockedId : item.blockerId,
+      item.blockerId === user.id ? item.blockedId : item.blockerId,
     );
 
     let friendships: FriendshipResult[] = [];
@@ -94,8 +92,8 @@ export async function GET(request: NextRequest) {
       friendships = await prisma.friendRequest.findMany({
         where: {
           OR: [
-            { senderId: auth.user.id, status: "accepted" },
-            { receiverId: auth.user.id, status: "accepted" },
+            { senderId: user.id, status: "accepted" },
+            { receiverId: user.id, status: "accepted" },
           ],
         },
         include: friendshipInclude,
@@ -114,7 +112,7 @@ export async function GET(request: NextRequest) {
 
     const friends = friendships
       .map((item): FriendListItem => {
-        const friend = item.senderId === auth.user.id ? item.receiver : item.sender;
+        const friend = item.senderId === user.id ? item.receiver : item.sender;
 
         return {
           ...serializeUser(friend),
@@ -135,9 +133,8 @@ export async function GET(request: NextRequest) {
       {
         success: false,
         error: "Internal Server Error",
-        details: error instanceof Error ? error.message : String(error)
       },
       { status: 500 },
     );
   }
-}
+});

@@ -1,5 +1,19 @@
 import nodemailer from "nodemailer";
 import { APP_NAME } from "@/lib/constants";
+import { stripControlChars } from "@/lib/validators";
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizePlainText(value: string): string {
+  return stripControlChars(value).trim();
+}
 
 function getTransporter() {
   const user = process.env.EMAIL_USER;
@@ -34,9 +48,7 @@ async function sendMail({
   const transporter = getTransporter();
 
   if (!transporter) {
-    console.info(`[mail-preview] ${subject} -> ${to}`);
-    console.info(text);
-    console.info(html);
+    console.info("[mail-preview] Email skipped (SMTP credentials not configured)");
     return;
   }
 
@@ -55,12 +67,18 @@ async function sendMail({
 }
 
 export async function sendOTPEmail(email: string, otp: string, username?: string) {
+  const safeAppName = escapeHtml(APP_NAME);
+  const safePlainUsername = username ? sanitizePlainText(username) : "";
+  const safeUsername = escapeHtml(safePlainUsername || "there");
+  const safePlainOtp = sanitizePlainText(otp);
+  const safeOtp = escapeHtml(safePlainOtp);
+
   await sendMail({
     to: email,
     subject: `Your ${APP_NAME} verification code`,
-    text: `Hi ${username || "there"},
+    text: `Hi ${safePlainUsername || "there"},
 
-Your verification code is: ${otp}. Valid for 10 minutes.
+Your verification code is: ${safePlainOtp}. Valid for 10 minutes.
 
 This code expires in 10 minutes. Do not share this code with anyone.`,
     html: `
@@ -77,7 +95,7 @@ This code expires in 10 minutes. Do not share this code with anyone.`,
               <tr>
                 <td style="background:#6C63FF;padding:28px;text-align:center;">
                   <h1 style="color:#ffffff;margin:0;font-size:22px;font-weight:700;">
-                    ${APP_NAME}
+                    ${safeAppName}
                   </h1>
                   <p style="color:#ffffff;opacity:0.85;margin:6px 0 0;font-size:13px;">
                     Connect. Chat. Share.
@@ -90,7 +108,7 @@ This code expires in 10 minutes. Do not share this code with anyone.`,
                     Verify your email
                   </h2>
                   <p style="color:#6B7280;margin:0 0 6px;font-size:14px;">
-                    Hi ${username || "there"},
+                    Hi ${safeUsername},
                   </p>
                   <p style="color:#6B7280;margin:0 0 28px;font-size:14px;line-height:1.5;">
                     Enter this code in the app to verify your email address:
@@ -100,7 +118,7 @@ This code expires in 10 minutes. Do not share this code with anyone.`,
                       Your OTP Code
                     </p>
                     <span style="font-size:42px;font-weight:700;letter-spacing:10px;color:#6C63FF;display:block;margin-top:4px;">
-                      ${otp}
+                      ${safeOtp}
                     </span>
                   </div>
                   <p style="color:#9CA3AF;font-size:12px;margin:0 0 8px;">
@@ -114,10 +132,10 @@ This code expires in 10 minutes. Do not share this code with anyone.`,
               <tr>
                 <td style="background:#F9FAFB;padding:18px;text-align:center;border-top:1px solid #E5E7EB;">
                   <p style="color:#9CA3AF;font-size:11px;margin:0;">
-                    If you didn't create a ${APP_NAME} account, please ignore this email.
+                    If you didn't create a ${safeAppName} account, please ignore this email.
                   </p>
                   <p style="color:#9CA3AF;font-size:11px;margin:6px 0 0;">
-                    &copy; 2025 ${APP_NAME}. All rights reserved.
+                    &copy; 2025 ${safeAppName}. All rights reserved.
                   </p>
                 </td>
               </tr>
@@ -146,17 +164,20 @@ export async function sendResetOtpEmail({
   email: string;
   otp: string;
 }) {
+  const safePlainOtp = sanitizePlainText(otp);
+  const safeOtp = escapeHtml(safePlainOtp);
+
   await sendMail({
     to: email,
     subject: `${APP_NAME} password reset code`,
-    text: `Use this one-time code to reset your password: ${otp}
+    text: `Use this one-time code to reset your password: ${safePlainOtp}
 
 This code expires in 10 minutes.`,
     html: `
       <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px">
         <h2>Password reset requested</h2>
         <p>Use this one-time code to reset your password:</p>
-        <div style="font-size:32px;font-weight:700;letter-spacing:10px;margin:16px 0;color:#6c63ff">${otp}</div>
+        <div style="font-size:32px;font-weight:700;letter-spacing:10px;margin:16px 0;color:#6c63ff">${safeOtp}</div>
         <p>This code expires in 10 minutes.</p>
       </div>
     `,
@@ -164,10 +185,14 @@ This code expires in 10 minutes.`,
 }
 
 export async function sendResetOTPEmail(email: string, otp: string) {
+  const safeAppName = escapeHtml(APP_NAME);
+  const safePlainOtp = sanitizePlainText(otp);
+  const safeOtp = escapeHtml(safePlainOtp);
+
   await sendMail({
     to: email,
     subject: "Reset your ChatSphere password",
-    text: `Use this code to reset your password: ${otp}
+    text: `Use this code to reset your password: ${safePlainOtp}
 
 Expires in 10 minutes. Never share this code.`,
     html: `
@@ -180,7 +205,7 @@ Expires in 10 minutes. Never share this code.`,
               <tr>
                 <td style="background:#EF4444;padding:32px;text-align:center;">
                   <h1 style="color:#fff;margin:0;font-size:24px;">
-                    ${APP_NAME}
+                    ${safeAppName}
                   </h1>
                   <p style="color:#fff;opacity:0.9;margin:8px 0 0;font-size:14px;">
                     Password Reset
@@ -197,7 +222,7 @@ Expires in 10 minutes. Never share this code.`,
                   </p>
                   <div style="background:#FEF2F2;border-radius:12px;padding:24px;margin:0 0 24px;border:2px solid #FECACA;">
                     <span style="font-size:40px;font-weight:700;letter-spacing:12px;color:#EF4444;">
-                      ${otp}
+                      ${safeOtp}
                     </span>
                   </div>
                   <p style="color:#9CA3AF;font-size:13px;margin:0;">

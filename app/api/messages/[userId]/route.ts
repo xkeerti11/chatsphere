@@ -1,6 +1,6 @@
-import { NextRequest } from "next/server";
-import { authenticateRequest, unauthorized } from "@/lib/auth";
 import { fail, ok } from "@/lib/api";
+import { resolveMediaUrl } from "@/lib/cloudinary";
+import { withAuth } from "@/lib/middleware";
 import { prisma } from "@/lib/prisma";
 import { areFriends } from "@/lib/relations";
 
@@ -18,51 +18,69 @@ type MessageRecord = {
   createdAt: Date;
 };
 
-export async function GET(request: NextRequest, context: { params: Promise<{ userId: string }> }) {
-  const auth = await authenticateRequest(request);
-  if ("error" in auth) return unauthorized(auth.error, auth.status);
+export const GET = withAuth<{ params: Promise<{ userId: string }> }>(
+  async (request, user, context) => {
+    const { userId } = await context.params;
+    const targetUserId = userId?.trim();
 
-  const { userId } = await context.params;
+    if (!targetUserId || targetUserId === user.id) {
+      return fail("You can only view chat history with your friends", 403);
+    }
 
-  if (!(await areFriends(auth.user.id, userId))) {
-    return fail("You can only view chat history with your friends", 403);
-  }
+    if (!(await areFriends(user.id, targetUserId))) {
+      return fail("You can only view chat history with your friends", 403);
+    }
 
-  const page = Number(request.nextUrl.searchParams.get("page") ?? 1);
-  const limit = Math.min(Number(request.nextUrl.searchParams.get("limit") ?? 50), 100);
-  const skip = (page - 1) * limit;
+    const rawPage = Number(request.nextUrl.searchParams.get("page") ?? 1);
+    const rawLimit = Number(request.nextUrl.searchParams.get("limit") ?? 50);
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(Math.floor(rawLimit), 100) : 50;
+    const skip = (page - 1) * limit;
 
-  const where = {
-    OR: [
-      { senderId: auth.user.id, receiverId: userId },
-      { senderId: userId, receiverId: auth.user.id },
-    ],
-  };
+    const where = {
+      OR: [
+        { senderId: user.id, receiverId: targetUserId },
+        { senderId: targetUserId, receiverId: user.id },
+      ],
+    };
 
-  const [total, messages] = await Promise.all([
-    prisma.message.count({ where }),
-    prisma.message.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip,
-      take: limit,
-    }),
-  ]);
+    const [total, messages] = await Promise.all([
+      prisma.message.count({ where }),
+      prisma.message.findMany({
+        where,
+        select: {
+          id: true,
+          senderId: true,
+          receiverId: true,
+          text: true,
+          fileUrl: true,
+          fileType: true,
+          isRead: true,
+          seenAt: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: limit,
+      }),
+    ]);
 
-  const ordered = messages.reverse().map((message: MessageRecord) => ({
-    ...message,
-    seenAt: message.seenAt?.toISOString() ?? null,
-    createdAt: message.createdAt.toISOString(),
-  }));
+    const ordered = messages.reverse().map((message: MessageRecord) => ({
+      ...message,
+      fileUrl: resolveMediaUrl(message.fileUrl, message.fileType),
+      seenAt: message.seenAt?.toISOString() ?? null,
+      createdAt: message.createdAt.toISOString(),
+    }));
 
-  return ok({
-    success: true,
-    messages: ordered,
-    pagination: {
-      page,
-      limit,
-      total,
-      hasMore: skip + limit < total,
-    },
-  });
-}
+    return ok({
+      success: true,
+      messages: ordered,
+      pagination: {
+        page,
+        limit,
+        total,
+        hasMore: skip + limit < total,
+      },
+    });
+  },
+);

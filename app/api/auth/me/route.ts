@@ -1,15 +1,12 @@
-import { NextRequest } from "next/server";
-import { authenticateRequest, serializeUser, unauthorized } from "@/lib/auth";
+import { serializeUser } from "@/lib/auth";
 import { ok } from "@/lib/api";
+import { withAuth } from "@/lib/middleware";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
-  const auth = await authenticateRequest(request);
-  if ("error" in auth) return unauthorized(auth.error, auth.status);
-
+export const GET = withAuth(async (_request, user) => {
   return ok({
     success: true,
-    user: serializeUser(auth.user),
+    user: serializeUser(user),
   });
-}
+});

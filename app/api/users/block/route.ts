@@ -1,49 +1,49 @@
-import { NextRequest } from "next/server";
-import { authenticateRequest, unauthorized } from "@/lib/auth";
 import { fail, ok, readJson } from "@/lib/api";
+import { logAudit } from "@/lib/audit";
+import { withAuth } from "@/lib/middleware";
 import { prisma } from "@/lib/prisma";
+import { blockActionSchema, blockQuerySchema } from "@/lib/validators";
 
 export const runtime = "nodejs";
 
-type BlockBody = {
-  userId?: string;
-  action?: "block" | "unblock";
-};
+export const GET = withAuth(async (request, user) => {
+  const parsed = blockQuerySchema.safeParse({
+    userId: request.nextUrl.searchParams.get("userId"),
+  });
+  if (!parsed.success) return fail("Invalid input", 400);
 
-export async function GET(request: NextRequest) {
-  const auth = await authenticateRequest(request);
-  if ("error" in auth) return unauthorized(auth.error, auth.status);
-
-  const userId = request.nextUrl.searchParams.get("userId");
-  if (!userId) return fail("User id is required");
-  if (userId === auth.user.id) return fail("You cannot block yourself");
+  const userId = parsed.data.userId;
+  if (userId === user.id) return fail("You cannot block yourself");
 
   const existingBlock = await prisma.block.findUnique({
     where: {
       blockerId_blockedId: {
-        blockerId: auth.user.id,
+        blockerId: user.id,
         blockedId: userId,
       },
     },
+    select: { id: true },
   });
 
   return ok({
     success: true,
     isBlocked: Boolean(existingBlock),
   });
-}
+});
 
-export async function POST(request: NextRequest) {
-  const auth = await authenticateRequest(request);
-  if ("error" in auth) return unauthorized(auth.error, auth.status);
+export const POST = withAuth(async (request, user) => {
+  let body: unknown;
+  try {
+    body = await readJson(request);
+  } catch {
+    return fail("Invalid input", 400);
+  }
 
-  const body = await readJson<BlockBody>(request);
-  const userId = body.userId?.trim();
-  const action = body.action;
+  const parsed = blockActionSchema.safeParse(body);
+  if (!parsed.success) return fail("Invalid input", 400);
 
-  if (!userId) return fail("User id is required");
-  if (action !== "block" && action !== "unblock") return fail("Invalid action");
-  if (userId === auth.user.id) return fail("You cannot block yourself");
+  const { userId, action } = parsed.data;
+  if (userId === user.id) return fail("You cannot block yourself");
 
   const targetUser = await prisma.user.findUnique({
     where: { id: userId },
@@ -56,20 +56,29 @@ export async function POST(request: NextRequest) {
     const existingBlock = await prisma.block.findUnique({
       where: {
         blockerId_blockedId: {
-          blockerId: auth.user.id,
+          blockerId: user.id,
           blockedId: userId,
         },
       },
+      select: { id: true },
     });
 
     if (!existingBlock) {
       await prisma.block.create({
         data: {
-          blockerId: auth.user.id,
+          blockerId: user.id,
           blockedId: userId,
         },
+        select: { id: true },
       });
     }
+
+    logAudit({
+      userId: user.id,
+      action: "user.block",
+      request,
+      metadata: { targetUserId: userId },
+    });
 
     return ok({
       success: true,
@@ -79,13 +88,20 @@ export async function POST(request: NextRequest) {
 
   await prisma.block.deleteMany({
     where: {
-      blockerId: auth.user.id,
+      blockerId: user.id,
       blockedId: userId,
     },
+  });
+
+  logAudit({
+    userId: user.id,
+    action: "user.unblock",
+    request,
+    metadata: { targetUserId: userId },
   });
 
   return ok({
     success: true,
     isBlocked: false,
   });
-}
+});

@@ -1,38 +1,56 @@
-import { NextRequest } from "next/server";
-import { authenticateRequest, unauthorized } from "@/lib/auth";
 import { ok } from "@/lib/api";
+import { resolveMediaUrl } from "@/lib/cloudinary";
+import { withAuth } from "@/lib/middleware";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
-  const auth = await authenticateRequest(request);
-  if ("error" in auth) return unauthorized(auth.error, auth.status);
+export const GET = withAuth(async (_request, user) => {
+  const [friendRequests, blocks] = await Promise.all([
+    prisma.friendRequest.findMany({
+      where: {
+        OR: [
+          { senderId: user.id, status: "accepted" },
+          { receiverId: user.id, status: "accepted" },
+        ],
+      },
+      select: {
+        senderId: true,
+        receiverId: true,
+      },
+    }),
+    prisma.block.findMany({
+      where: {
+        OR: [{ blockerId: user.id }, { blockedId: user.id }],
+      },
+      select: {
+        blockerId: true,
+        blockedId: true,
+      },
+    }),
+  ]);
 
-  const friendRequests = await prisma.friendRequest.findMany({
-    where: {
-      OR: [
-        { senderId: auth.user.id, status: "accepted" },
-        { receiverId: auth.user.id, status: "accepted" },
-      ],
-    },
-    select: {
-      senderId: true,
-      receiverId: true,
-    },
-  });
-
-  const friendIds = friendRequests.map((item) =>
-    item.senderId === auth.user.id ? item.receiverId : item.senderId,
+  const blockedIds = new Set(
+    blocks.map((item) => (item.blockerId === user.id ? item.blockedId : item.blockerId)),
   );
-  const relevantIds = [auth.user.id, ...friendIds];
+  const friendIds = friendRequests
+    .map((item) => (item.senderId === user.id ? item.receiverId : item.senderId))
+    .filter((friendId) => !blockedIds.has(friendId));
+  const relevantIds = [user.id, ...friendIds];
 
   const stories = await prisma.story.findMany({
     where: {
       userId: { in: relevantIds },
       expiresAt: { gt: new Date() },
     },
-    include: {
+    select: {
+      id: true,
+      userId: true,
+      mediaUrl: true,
+      mediaType: true,
+      caption: true,
+      expiresAt: true,
+      createdAt: true,
       user: {
         select: {
           id: true,
@@ -75,7 +93,7 @@ export async function GET(request: NextRequest) {
 
     accumulator[story.userId].stories.push({
       id: story.id,
-      mediaUrl: story.mediaUrl,
+      mediaUrl: resolveMediaUrl(story.mediaUrl, story.mediaType) ?? story.mediaUrl,
       mediaType: story.mediaType,
       caption: story.caption,
       expiresAt: story.expiresAt.toISOString(),
@@ -89,4 +107,4 @@ export async function GET(request: NextRequest) {
     success: true,
     stories: Object.values(grouped),
   });
-}
+});

@@ -2,28 +2,45 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { LoaderCircle } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { AuthShell } from "@/components/layout/AuthShell";
 
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
+
 export default function RegisterPage() {
   const router = useRouter();
+  const turnstileRef = useRef<TurnstileInstance | null>(null);
+  const resendTurnstileRef = useRef<TurnstileInstance | null>(null);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<"register" | "verify">("register");
   const [registeredEmail, setRegisteredEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [resendLoading, setResendLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [resendCaptchaToken, setResendCaptchaToken] = useState("");
   const [form, setForm] = useState({
     username: "",
     email: "",
     password: "",
     confirmPassword: "",
   });
+
+  function resetCaptcha() {
+    setCaptchaToken("");
+    turnstileRef.current?.reset();
+  }
+
+  function resetResendCaptcha() {
+    setResendCaptchaToken("");
+    resendTurnstileRef.current?.reset();
+  }
 
   async function handleRegister(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,6 +65,10 @@ export default function RegisterPage() {
       return;
     }
 
+    if (!captchaToken) {
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -58,21 +79,25 @@ export default function RegisterPage() {
           username: form.username,
           email: form.email,
           password: form.password,
+          captchaToken,
         }),
       });
       const data = await response.json();
 
       if (data.success) {
         setRegisteredEmail(form.email);
+        setCaptchaToken("");
         setStep("verify");
         toast.success("OTP sent to your email!", { id: "otp-sent" });
         return;
       }
 
+      resetCaptcha();
       toast.error(data.error ?? data.message ?? "Unable to create account", {
         id: "register-error",
       });
     } catch {
+      resetCaptcha();
       toast.error("Network error. Try again.", { id: "register-network-error" });
     } finally {
       setLoading(false);
@@ -109,17 +134,23 @@ export default function RegisterPage() {
   };
 
   const handleResendOTP = async () => {
+    if (!resendCaptchaToken) return;
+
     setResendLoading(true);
 
     try {
       const res = await fetch("/api/auth/resend-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: registeredEmail }),
+        body: JSON.stringify({
+          email: registeredEmail,
+          captchaToken: resendCaptchaToken,
+        }),
       });
       const data = await res.json();
 
       if (data.success) {
+        resetResendCaptcha();
         toast.success("New OTP sent!", { id: "resent" });
         setResendTimer(60);
 
@@ -134,9 +165,11 @@ export default function RegisterPage() {
           });
         }, 1000);
       } else {
+        resetResendCaptcha();
         toast.error(data.error || "Failed to resend", { id: "resend-err" });
       }
     } catch {
+      resetResendCaptcha();
       toast.error("Network error", { id: "net-err" });
     } finally {
       setResendLoading(false);
@@ -189,7 +222,18 @@ export default function RegisterPage() {
             </Link>
           </p>
 
-          <Button className="w-full justify-center" disabled={loading} type="submit">
+          <div className="flex justify-center">
+            <Turnstile
+              key="register-captcha"
+              ref={turnstileRef}
+              siteKey={TURNSTILE_SITE_KEY}
+              onSuccess={(token) => setCaptchaToken(token)}
+              onExpire={() => setCaptchaToken("")}
+              onError={() => setCaptchaToken("")}
+            />
+          </div>
+
+          <Button className="w-full justify-center" disabled={loading || !captchaToken} type="submit">
             {loading ? <LoaderCircle className="animate-spin" size={18} /> : null}
             Sign up
           </Button>
@@ -229,14 +273,26 @@ export default function RegisterPage() {
             {resendTimer > 0 ? (
               <p className="text-sm text-gray-400">Resend in {resendTimer}s</p>
             ) : (
-              <button
-                onClick={handleResendOTP}
-                disabled={resendLoading}
-                className="text-sm text-purple-600 hover:underline disabled:opacity-60"
-                type="button"
-              >
-                {resendLoading ? "Sending..." : "Resend OTP"}
-              </button>
+              <div className="space-y-3">
+                <div className="flex justify-center">
+                  <Turnstile
+                    key="register-resend-captcha"
+                    ref={resendTurnstileRef}
+                    siteKey={TURNSTILE_SITE_KEY}
+                    onSuccess={(token) => setResendCaptchaToken(token)}
+                    onExpire={() => setResendCaptchaToken("")}
+                    onError={() => setResendCaptchaToken("")}
+                  />
+                </div>
+                <button
+                  onClick={handleResendOTP}
+                  disabled={resendLoading || !resendCaptchaToken}
+                  className="text-sm text-purple-600 hover:underline disabled:opacity-60"
+                  type="button"
+                >
+                  {resendLoading ? "Sending..." : "Resend OTP"}
+                </button>
+              </div>
             )}
           </div>
         </div>

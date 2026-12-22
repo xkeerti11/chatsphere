@@ -1,39 +1,51 @@
-import { NextRequest, NextResponse } from "next/server";
-import { authenticateRequest, unauthorized } from "@/lib/auth";
+import { NextResponse } from "next/server";
 import { fail, readJson } from "@/lib/api";
+import { logAudit } from "@/lib/audit";
+import { isAllowedCloudinaryUrl } from "@/lib/cloudinary";
+import { withAuth } from "@/lib/middleware";
 import { prisma } from "@/lib/prisma";
-import { normalizeUsername } from "@/lib/utils";
-import { profileUpdateSchema } from "@/lib/validations";
+import { profileUpdateSchema } from "@/lib/validators";
 
 export const runtime = "nodejs";
 
-export async function PUT(request: NextRequest) {
-  const auth = await authenticateRequest(request);
-  if ("error" in auth) return unauthorized(auth.error, auth.status);
-
-  const body = await readJson(request);
-  const parsed = profileUpdateSchema.safeParse(body);
-  const user = auth.user;
-
-  if (!parsed.success) {
-    return fail(parsed.error.issues[0]?.message ?? "Invalid profile input");
+export const PUT = withAuth(async (request, user) => {
+  let body: unknown;
+  try {
+    body = await readJson(request);
+  } catch {
+    return fail("Invalid input", 400);
   }
 
-  const username = parsed.data.username ? normalizeUsername(parsed.data.username) : undefined;
+  const parsed = profileUpdateSchema.safeParse(body);
 
-  if (username && username !== user.username) {
-    const exists = await prisma.user.findUnique({ where: { username } });
-    if (exists) return fail("Username already taken", 409);
+  if (!parsed.success) {
+    return fail("Invalid input", 400);
+  }
+
+  const updateData: {
+    displayName?: string;
+    bio?: string;
+    profilePic?: string;
+  } = {};
+
+  if (parsed.data.displayName !== undefined) {
+    updateData.displayName = parsed.data.displayName;
+  }
+
+  if (parsed.data.bio !== undefined) {
+    updateData.bio = parsed.data.bio;
+  }
+
+  if (parsed.data.profilePic !== undefined) {
+    if (parsed.data.profilePic !== "" && !isAllowedCloudinaryUrl(parsed.data.profilePic)) {
+      return fail("Invalid profile picture URL", 400);
+    }
+    updateData.profilePic = parsed.data.profilePic;
   }
 
   const updatedUser = await prisma.user.update({
     where: { id: user.id },
-    data: {
-      displayName: parsed.data.displayName ?? undefined,
-      username,
-      bio: parsed.data.bio ?? undefined,
-      profilePic: parsed.data.profilePic ?? undefined,
-    },
+    data: updateData,
     select: {
       id: true,
       email: true,
@@ -44,5 +56,12 @@ export async function PUT(request: NextRequest) {
     },
   });
 
+  logAudit({
+    userId: user.id,
+    action: "profile.update",
+    request,
+    metadata: { fields: Object.keys(updateData) },
+  });
+
   return NextResponse.json({ success: true, user: updatedUser });
-}
+});

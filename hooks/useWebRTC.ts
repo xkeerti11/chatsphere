@@ -259,8 +259,6 @@ export function useWebRTC({
     targetName: string,
     targetPic?: string
   ) => {
-    console.log('Starting call to:', targetUserId)
-
     if (!socket?.connected) {
       console.error('Socket not connected!')
       alert('Connection issue. Please refresh and try again.')
@@ -396,8 +394,6 @@ export function useWebRTC({
 
   // SOCKET EVENT HANDLERS
   const handleIncomingCall = useCallback((data: IncomingCallData) => {
-    console.log('INCOMING CALL RECEIVED:', data)
-
     if (callState !== 'idle') {
       socket?.emit('call:reject', { to: data.from })
       return

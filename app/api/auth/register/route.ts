@@ -1,68 +1,84 @@
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
+import {
+  generateOtp,
+  hashOtp,
+  OTP_EXPIRY_MINUTES,
+  OTP_PURPOSE,
+} from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
+import { verifyCaptcha } from "@/lib/captcha";
 import { sendOTPEmail } from "@/lib/email";
 import prisma from "@/lib/prisma";
-
-const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const usernameRegex = /^[A-Za-z0-9_]{3,20}$/;
+import { getClientIp, limit, rateLimitResponse } from "@/lib/rate-limit";
+import { registerSchema } from "@/lib/validators";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-    const rawUsername = typeof body?.username === "string" ? body.username.trim() : "";
-    const username = rawUsername.toLowerCase();
-    const password = typeof body?.password === "string" ? body.password : "";
+    const ip = getClientIp(request);
+    const rate = await limit("register", ip, 3, 3600);
+    if (!rate.ok) {
+      logAudit({
+        userId: null,
+        action: "rate_limit.hit",
+        request,
+        metadata: { limiter: "register" },
+      });
+      return rateLimitResponse(rate.retryAfter, { includeMessage: true });
+    }
 
-    console.log("Register attempt:", email);
-
-    if (!email || !rawUsername || !password) {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
       return NextResponse.json(
         {
           success: false,
-          error: "All fields required",
-          message: "All fields required",
+          error: "Invalid input",
+          message: "Invalid input",
         },
         { status: 400 },
       );
     }
 
-    if (!emailRegex.test(email)) {
+    const captchaToken =
+      body && typeof body === "object"
+        ? (body as { captchaToken?: unknown }).captchaToken
+        : undefined;
+    if (!(await verifyCaptcha(captchaToken, ip))) {
       return NextResponse.json(
         {
           success: false,
-          error: "Please enter a valid email address.",
-          message: "Please enter a valid email address.",
+          error: "Captcha failed",
+          message: "Captcha failed",
         },
         { status: 400 },
       );
     }
 
-    if (!usernameRegex.test(rawUsername)) {
+    const parsed = registerSchema.safeParse(body);
+
+    if (!parsed.success) {
       return NextResponse.json(
         {
           success: false,
-          error: "Username must be 3-20 characters and contain only letters, numbers, and underscores.",
-          message: "Username must be 3-20 characters and contain only letters, numbers, and underscores.",
+          error: "Invalid input",
+          message: "Invalid input",
         },
         { status: 400 },
       );
     }
 
-    if (password.length < 8) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Password must be 8+ characters",
-          message: "Password must be 8+ characters",
-        },
-        { status: 400 },
-      );
-    }
+    const { email, username, password } = parsed.data;
 
     const existingUser = await prisma.user.findFirst({
       where: {
         OR: [{ email }, { username }],
+      },
+      select: {
+        id: true,
+        email: true,
+        username: true,
       },
     });
 
@@ -82,8 +98,8 @@ export async function POST(request: NextRequest) {
 
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+    const otp = generateOtp();
+    const otpExpiry = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
 
     const user = await prisma.user.create({
       data: {
@@ -91,12 +107,26 @@ export async function POST(request: NextRequest) {
         username,
         password: hashedPassword,
         isVerified: false,
-        verifyToken: otp,
+        verifyToken: hashOtp(otp, OTP_PURPOSE.emailVerify),
         verifyTokenExpiry: otpExpiry,
+        verifyAttempts: 0,
+        verifyPurpose: OTP_PURPOSE.emailVerify,
+      },
+      select: {
+        id: true,
+        email: true,
+        username: true,
       },
     });
 
     await sendOTPEmail(user.email, otp, user.username);
+
+    logAudit({
+      userId: user.id,
+      action: "auth.register",
+      request,
+      metadata: { username: user.username },
+    });
 
     return NextResponse.json(
       {

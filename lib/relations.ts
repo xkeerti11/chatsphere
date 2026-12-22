@@ -12,6 +12,21 @@ export async function areFriends(userId1: string, userId2: string) {
         { senderId: userId2, receiverId: userId1 },
       ],
     },
+    select: { id: true },
+  });
+
+  return Boolean(record);
+}
+
+export async function isBlockedBetween(userId1: string, userId2: string) {
+  const record = await prisma.block.findFirst({
+    where: {
+      OR: [
+        { blockerId: userId1, blockedId: userId2 },
+        { blockerId: userId2, blockedId: userId1 },
+      ],
+    },
+    select: { id: true },
   });
 
   return Boolean(record);

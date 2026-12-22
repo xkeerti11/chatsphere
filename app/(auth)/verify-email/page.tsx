@@ -1,13 +1,17 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { CheckCircle, Mail } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
+
 function VerifyContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const resendTurnstileRef = useRef<TurnstileInstance | null>(null);
   const emailFromUrl = searchParams.get("email") || "";
 
   const [email, setEmail] = useState(emailFromUrl);
@@ -15,6 +19,7 @@ function VerifyContent() {
   const [loading, setLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  const [resendCaptchaToken, setResendCaptchaToken] = useState("");
   const [verified, setVerified] = useState(false);
 
   useEffect(() => {
@@ -32,6 +37,11 @@ function VerifyContent() {
 
     return () => window.clearTimeout(timeout);
   }, [resendTimer]);
+
+  function resetResendCaptcha() {
+    setResendCaptchaToken("");
+    resendTurnstileRef.current?.reset();
+  }
 
   async function handleVerify(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,22 +85,29 @@ function VerifyContent() {
       return;
     }
 
+    if (!resendCaptchaToken) {
+      return;
+    }
+
     setResendLoading(true);
     try {
       const res = await fetch("/api/auth/resend-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, captchaToken: resendCaptchaToken }),
       });
       const data = await res.json();
 
       if (data.success) {
+        resetResendCaptcha();
         toast.success("New OTP sent! Check your inbox.", { id: "resent" });
         setResendTimer(60);
       } else {
+        resetResendCaptcha();
         toast.error(data.error || "Failed to resend", { id: "resend-err" });
       }
     } catch {
+      resetResendCaptcha();
       toast.error("Network error", { id: "net-err" });
     } finally {
       setResendLoading(false);
@@ -176,14 +193,25 @@ function VerifyContent() {
           {resendTimer > 0 ? (
             <p className="text-sm text-gray-400">Resend in {resendTimer}s</p>
           ) : (
-            <button
-              type="button"
-              onClick={handleResend}
-              disabled={resendLoading}
-              className="text-sm font-medium text-purple-600 hover:underline disabled:opacity-50"
-            >
-              {resendLoading ? "Sending..." : "Resend OTP"}
-            </button>
+            <div className="space-y-3">
+              <div className="flex justify-center">
+                <Turnstile
+                  ref={resendTurnstileRef}
+                  siteKey={TURNSTILE_SITE_KEY}
+                  onSuccess={(token) => setResendCaptchaToken(token)}
+                  onExpire={() => setResendCaptchaToken("")}
+                  onError={() => setResendCaptchaToken("")}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={resendLoading || !resendCaptchaToken}
+                className="text-sm font-medium text-purple-600 hover:underline disabled:opacity-50"
+              >
+                {resendLoading ? "Sending..." : "Resend OTP"}
+              </button>
+            </div>
           )}
         </div>
 

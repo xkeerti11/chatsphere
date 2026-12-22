@@ -1,23 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
 type Step = "email" | "otp" | "password";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
+  const turnstileRef = useRef<TurnstileInstance | null>(null);
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+
+  function resetCaptcha() {
+    setCaptchaToken("");
+    turnstileRef.current?.reset();
+  }
 
   async function handleSendOTP() {
     if (!email) {
       toast.error("Enter your email", { id: "e-err" });
+      return;
+    }
+
+    if (!captchaToken) {
       return;
     }
 
@@ -27,23 +41,27 @@ export default function ForgotPasswordPage() {
       const response = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, captchaToken }),
       });
       const data = await response.json();
 
       if (data.success) {
+        setCaptchaToken("");
         toast.success("OTP sent to your email!", { id: "otp-sent" });
         setStep("otp");
       } else if (data.needsVerification) {
+        resetCaptcha();
         toast.error("Verify your email first before resetting password", {
           id: "verify-first",
           duration: 5000,
         });
         router.push(`/verify-email?email=${encodeURIComponent(data.email ?? email)}`);
       } else {
+        resetCaptcha();
         toast.error(data.error || "Failed", { id: "err" });
       }
     } catch {
+      resetCaptcha();
       toast.error("Network error", { id: "net-err" });
     } finally {
       setLoading(false);
@@ -126,9 +144,18 @@ export default function ForgotPasswordPage() {
               placeholder="your@email.com"
               className="mb-4 w-full rounded-xl border px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
             />
+            <div className="mb-4 flex justify-center">
+              <Turnstile
+                ref={turnstileRef}
+                siteKey={TURNSTILE_SITE_KEY}
+                onSuccess={(token) => setCaptchaToken(token)}
+                onExpire={() => setCaptchaToken("")}
+                onError={() => setCaptchaToken("")}
+              />
+            </div>
             <button
               onClick={handleSendOTP}
-              disabled={loading}
+              disabled={loading || !captchaToken}
               className="w-full rounded-xl bg-purple-600 py-3 text-sm font-medium text-white hover:bg-purple-700 disabled:opacity-50"
               type="button"
             >

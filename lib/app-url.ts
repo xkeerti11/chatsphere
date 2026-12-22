@@ -39,7 +39,11 @@ export function getAppUrl(headers?: Headers) {
     return `https://${trimTrailingSlash(vercelOrigin)}`;
   }
 
-  return "http://localhost:3000";
+  if (process.env.NODE_ENV !== "production") {
+    return "http://localhost:3000";
+  }
+
+  throw new Error("APP_URL or NEXT_PUBLIC_APP_URL must be configured in production");
 }
 
 export function buildAppUrl(path: string, headers?: Headers) {

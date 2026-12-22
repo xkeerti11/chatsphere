@@ -1,23 +1,38 @@
-import { NextRequest } from "next/server";
-import { authenticateRequest, unauthorized } from "@/lib/auth";
 import { ok, fail } from "@/lib/api";
+import { logAudit } from "@/lib/audit";
+import { withAuth } from "@/lib/middleware";
 import { prisma } from "@/lib/prisma";
+import { limit, rateLimitResponse } from "@/lib/rate-limit";
 import { toFriendStatusView } from "@/lib/relations";
+import { searchQuerySchema } from "@/lib/validators";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest) {
-  const auth = await authenticateRequest(request);
-  if ("error" in auth) return unauthorized(auth.error, auth.status);
+export const GET = withAuth(async (request, user) => {
+  const rate = await limit("users-search", user.id, 30, 60);
+  if (!rate.ok) {
+    logAudit({
+      userId: user.id,
+      action: "rate_limit.hit",
+      request,
+      metadata: { limiter: "users-search" },
+    });
+    return rateLimitResponse(rate.retryAfter);
+  }
 
-  const query = request.nextUrl.searchParams.get("username")?.trim() ?? "";
+  const parsed = searchQuerySchema.safeParse(request.nextUrl.searchParams.get("username"));
+  if (!parsed.success) {
+    return fail("Invalid input", 400);
+  }
+
+  const query = parsed.data;
   if (query.length < 2) {
-    return fail("Search query must be at least 2 characters");
+    return fail("Search query must be at least 2 characters", 400);
   }
 
   const users = await prisma.user.findMany({
     where: {
-      id: { not: auth.user.id },
+      id: { not: user.id },
       username: { contains: query.toLowerCase(), mode: "insensitive" },
     },
     select: {
@@ -25,12 +40,6 @@ export async function GET(request: NextRequest) {
       username: true,
       displayName: true,
       profilePic: true,
-      bio: true,
-      email: true,
-      isVerified: true,
-      isOnline: true,
-      lastSeen: true,
-      createdAt: true,
     },
     take: 10,
   });
@@ -39,28 +48,33 @@ export async function GET(request: NextRequest) {
   const relationships = await prisma.friendRequest.findMany({
     where: {
       OR: [
-        { senderId: auth.user.id, receiverId: { in: ids } },
-        { receiverId: auth.user.id, senderId: { in: ids } },
+        { senderId: user.id, receiverId: { in: ids } },
+        { receiverId: user.id, senderId: { in: ids } },
       ],
+    },
+    select: {
+      senderId: true,
+      receiverId: true,
+      status: true,
     },
   });
 
   return ok({
     success: true,
-    users: users.map((user) => {
+    users: users.map((item) => {
       const relation = relationships.find(
-        (item) =>
-          (item.senderId === auth.user.id && item.receiverId === user.id) ||
-          (item.receiverId === auth.user.id && item.senderId === user.id),
+        (rel) =>
+          (rel.senderId === user.id && rel.receiverId === item.id) ||
+          (rel.receiverId === user.id && rel.senderId === item.id),
       );
 
       return {
-        id: user.id,
-        username: user.username,
-        displayName: user.displayName,
-        profilePic: user.profilePic,
-        friendStatus: toFriendStatusView(relation, auth.user.id),
+        id: item.id,
+        username: item.username,
+        displayName: item.displayName,
+        profilePic: item.profilePic,
+        friendStatus: toFriendStatusView(relation, user.id),
       };
     }),
   });
-}
+});

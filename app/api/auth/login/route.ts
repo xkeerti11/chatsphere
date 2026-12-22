@@ -2,60 +2,117 @@ import { NextRequest, NextResponse } from "next/server";
 import { fail, ok, readJson } from "@/lib/api";
 import { generateToken } from "@/lib/jwt";
 import { prisma } from "@/lib/prisma";
+import { logAudit } from "@/lib/audit";
 import { serializeUser, verifyPassword } from "@/lib/auth";
-import { loginSchema } from "@/lib/validations";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { verifyCaptcha } from "@/lib/captcha";
+import { safeUserSelect } from "@/lib/relations";
+import { loginSchema } from "@/lib/validators";
+import { getClientIp, limit, rateLimitResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
-  const key = request.headers.get("x-forwarded-for") ?? "local-login";
-  if (!checkRateLimit(key)) {
-    return fail("Too many login attempts. Please try again later.", 429);
-  }
+  try {
+    let body: unknown;
+    try {
+      body = await readJson(request);
+    } catch {
+      return fail("Invalid input", 400);
+    }
 
-  const body = await readJson(request);
-  const parsed = loginSchema.safeParse(body);
+    const ip = getClientIp(request);
+    const captchaToken =
+      body && typeof body === "object"
+        ? (body as { captchaToken?: unknown }).captchaToken
+        : undefined;
+    if (!(await verifyCaptcha(captchaToken, ip))) {
+      return fail("Captcha failed", 400);
+    }
 
-  if (!parsed.success) {
-    return fail(parsed.error.issues[0]?.message ?? "Invalid input");
-  }
+    const parsed = loginSchema.safeParse(body);
 
-  const user = await prisma.user.findUnique({
-    where: { email: parsed.data.email },
-  });
+    if (!parsed.success) {
+      return fail("Invalid input", 400);
+    }
 
-  if (!user) {
-    return fail("This email is not registered", 404);
-  }
+    const rate = await limit("login", `${ip}:${parsed.data.email}`, 5, 60);
+    if (!rate.ok) {
+      logAudit({
+        userId: null,
+        action: "rate_limit.hit",
+        request,
+        metadata: { limiter: "login" },
+      });
+      return rateLimitResponse(rate.retryAfter);
+    }
 
-  if (!user.isVerified) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Email not verified",
-        email: user.email,
-        needsVerification: true,
+    const user = await prisma.user.findUnique({
+      where: { email: parsed.data.email },
+      select: {
+        ...safeUserSelect,
+        password: true,
       },
-      { status: 403 },
-    );
+    });
+
+    if (!user) {
+      logAudit({
+        userId: null,
+        action: "auth.login_failed",
+        request,
+        metadata: { reason: "user_not_found" },
+      });
+      return fail("This email is not registered", 404);
+    }
+
+    if (!user.isVerified) {
+      logAudit({
+        userId: user.id,
+        action: "auth.login_failed",
+        request,
+        metadata: { reason: "email_not_verified" },
+      });
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Email not verified",
+          email: user.email,
+          needsVerification: true,
+        },
+        { status: 403 },
+      );
+    }
+
+    const isValid = await verifyPassword(parsed.data.password, user.password);
+
+    if (!isValid) {
+      logAudit({
+        userId: user.id,
+        action: "auth.login_failed",
+        request,
+        metadata: { reason: "invalid_password" },
+      });
+      return fail("Your password is incorrect", 401);
+    }
+
+    const token = generateToken(user.id);
+    const safeUser = serializeUser(user);
+
+    logAudit({
+      userId: user.id,
+      action: "auth.login_success",
+      request,
+    });
+
+    return ok({
+      success: true,
+      token,
+      user: {
+        ...safeUser,
+        id: user.id,
+      },
+    });
+  } catch (error) {
+    console.error("Login error:", error);
+    return fail("Something went wrong", 500);
   }
-
-  const isValid = await verifyPassword(parsed.data.password, user.password);
-
-  if (!isValid) {
-    return fail("Your password is incorrect", 401);
-  }
-
-  const token = generateToken(user.id);
-  const safeUser = serializeUser(user);
-
-  return ok({
-    success: true,
-    token,
-    user: {
-      ...safeUser,
-      id: user.id,
-    },
-  });
 }
