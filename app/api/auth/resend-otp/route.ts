@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       body && typeof body === "object"
         ? (body as { captchaToken?: unknown }).captchaToken
         : undefined;
-    if (!(await verifyCaptcha(captchaToken, ip))) {
+    if (!(await verifyCaptcha(captchaToken, ip ?? undefined))) {
       return NextResponse.json(
         { success: false, error: "Captcha failed" },
         { status: 400 },
@@ -47,7 +47,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const normalizedEmail = parsed.data.email;
+    const normalizedEmail = parsed.data.email.trim().toLowerCase();
+
+    const ipRate = await limit("resend-otp-ip", ip, 20, 3600);
+    if (!ipRate.ok) {
+      logAudit({
+        userId: null,
+        action: "rate_limit.hit",
+        request,
+        metadata: { limiter: "resend-otp-ip" },
+      });
+      return rateLimitResponse(ipRate.retryAfter);
+    }
 
     const minRate = await limit("resend-otp-min", normalizedEmail, 1, 60);
     if (!minRate.ok) {

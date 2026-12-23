@@ -7,11 +7,21 @@ import toast from "react-hot-toast";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
+function formatRateLimitMessage(retryAfter: unknown, fallback: string): string {
+  if (typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0) {
+    const minutes = Math.max(1, Math.ceil(retryAfter / 60));
+    return `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  }
+  return fallback;
+}
+
 type Step = "email" | "otp" | "password";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const turnstileRef = useRef<TurnstileInstance | null>(null);
+  const sendSubmittingRef = useRef(false);
+  const resetSubmittingRef = useRef(false);
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
@@ -26,6 +36,10 @@ export default function ForgotPasswordPage() {
   }
 
   async function handleSendOTP() {
+    if (sendSubmittingRef.current || loading) {
+      return;
+    }
+
     if (!email) {
       toast.error("Enter your email", { id: "e-err" });
       return;
@@ -35,6 +49,7 @@ export default function ForgotPasswordPage() {
       return;
     }
 
+    sendSubmittingRef.current = true;
     setLoading(true);
 
     try {
@@ -56,6 +71,12 @@ export default function ForgotPasswordPage() {
           duration: 5000,
         });
         router.push(`/verify-email?email=${encodeURIComponent(data.email ?? email)}`);
+      } else if (response.status === 429) {
+        resetCaptcha();
+        toast.error(
+          formatRateLimitMessage(data.retryAfter, data.error || "Too many attempts"),
+          { id: "err" },
+        );
       } else {
         resetCaptcha();
         toast.error(data.error || "Failed", { id: "err" });
@@ -64,6 +85,7 @@ export default function ForgotPasswordPage() {
       resetCaptcha();
       toast.error("Network error", { id: "net-err" });
     } finally {
+      sendSubmittingRef.current = false;
       setLoading(false);
     }
   }
@@ -78,6 +100,10 @@ export default function ForgotPasswordPage() {
   }
 
   async function handleResetPassword() {
+    if (resetSubmittingRef.current || loading) {
+      return;
+    }
+
     if (newPassword.length < 8) {
       toast.error("Password must be 8+ characters", { id: "pwd-err" });
       return;
@@ -88,6 +114,7 @@ export default function ForgotPasswordPage() {
       return;
     }
 
+    resetSubmittingRef.current = true;
     setLoading(true);
 
     try {
@@ -101,12 +128,18 @@ export default function ForgotPasswordPage() {
       if (data.success) {
         toast.success("Password reset! Please login.", { id: "success" });
         router.push("/login");
+      } else if (response.status === 429) {
+        toast.error(
+          formatRateLimitMessage(data.retryAfter, data.error || "Too many attempts"),
+          { id: "err" },
+        );
       } else {
         toast.error(data.error || "Failed", { id: "err" });
       }
     } catch {
       toast.error("Network error", { id: "net-err" });
     } finally {
+      resetSubmittingRef.current = false;
       setLoading(false);
     }
   }

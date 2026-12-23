@@ -17,7 +17,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request);
-    const ipRate = await limit("forgot-password-ip", ip, 10, 3600);
+    const ipRate = await limit("forgot-password-ip", ip, 20, 3600);
     if (!ipRate.ok) {
       logAudit({
         userId: null,
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
       body && typeof body === "object"
         ? (body as { captchaToken?: unknown }).captchaToken
         : undefined;
-    if (!(await verifyCaptcha(captchaToken, ip))) {
+    if (!(await verifyCaptcha(captchaToken, ip ?? undefined))) {
       return NextResponse.json(
         { success: false, error: "Captcha failed" },
         { status: 400 },
@@ -58,7 +58,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const emailRate = await limit("forgot-password-email", parsed.data.email, 3, 3600);
+    const normalizedEmail = parsed.data.email.trim().toLowerCase();
+    const emailRate = await limit("forgot-password-email", normalizedEmail, 3, 3600);
     if (!emailRate.ok) {
       logAudit({
         userId: null,
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
     }
 
     const user = await prisma.user.findUnique({
-      where: { email: parsed.data.email },
+      where: { email: normalizedEmail },
       select: {
         id: true,
         email: true,

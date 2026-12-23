@@ -13,10 +13,21 @@ import { AuthShell } from "@/components/layout/AuthShell";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
+function formatRateLimitMessage(retryAfter: unknown, fallback: string): string {
+  if (typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0) {
+    const minutes = Math.max(1, Math.ceil(retryAfter / 60));
+    return `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  }
+  return fallback;
+}
+
 export default function RegisterPage() {
   const router = useRouter();
   const turnstileRef = useRef<TurnstileInstance | null>(null);
   const resendTurnstileRef = useRef<TurnstileInstance | null>(null);
+  const registerSubmittingRef = useRef(false);
+  const verifySubmittingRef = useRef(false);
+  const resendSubmittingRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<"register" | "verify">("register");
   const [registeredEmail, setRegisteredEmail] = useState("");
@@ -45,6 +56,10 @@ export default function RegisterPage() {
   async function handleRegister(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    if (registerSubmittingRef.current || loading) {
+      return;
+    }
+
     if (!form.username || form.username.trim().length < 3) {
       toast.error("Username must be 3+ characters", { id: "register-username-error" });
       return;
@@ -69,6 +84,7 @@ export default function RegisterPage() {
       return;
     }
 
+    registerSubmittingRef.current = true;
     setLoading(true);
 
     try {
@@ -93,20 +109,27 @@ export default function RegisterPage() {
       }
 
       resetCaptcha();
-      toast.error(data.error ?? data.message ?? "Unable to create account", {
-        id: "register-error",
-      });
+      toast.error(
+        response.status === 429
+          ? formatRateLimitMessage(data.retryAfter, data.error ?? data.message ?? "Too many attempts")
+          : (data.error ?? data.message ?? "Unable to create account"),
+        {
+          id: "register-error",
+        },
+      );
     } catch {
       resetCaptcha();
       toast.error("Network error. Try again.", { id: "register-network-error" });
     } finally {
+      registerSubmittingRef.current = false;
       setLoading(false);
     }
   }
 
   const handleVerifyOTP = async () => {
-    if (otp.length !== 6) return;
+    if (verifySubmittingRef.current || loading || otp.length !== 6) return;
 
+    verifySubmittingRef.current = true;
     setLoading(true);
 
     try {
@@ -123,19 +146,26 @@ export default function RegisterPage() {
       if (data.success) {
         toast.success("Email verified! Please login.", { id: "verified" });
         router.push("/login");
+      } else if (res.status === 429) {
+        toast.error(
+          formatRateLimitMessage(data.retryAfter, data.error || "Too many attempts"),
+          { id: "otp-err" },
+        );
       } else {
         toast.error(data.error || "Invalid OTP", { id: "otp-err" });
       }
     } catch {
       toast.error("Network error", { id: "net-err" });
     } finally {
+      verifySubmittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleResendOTP = async () => {
-    if (!resendCaptchaToken) return;
+    if (resendSubmittingRef.current || resendLoading || !resendCaptchaToken) return;
 
+    resendSubmittingRef.current = true;
     setResendLoading(true);
 
     try {
@@ -164,6 +194,12 @@ export default function RegisterPage() {
             return prev - 1;
           });
         }, 1000);
+      } else if (res.status === 429) {
+        resetResendCaptcha();
+        toast.error(
+          formatRateLimitMessage(data.retryAfter, data.error || "Too many attempts"),
+          { id: "resend-err" },
+        );
       } else {
         resetResendCaptcha();
         toast.error(data.error || "Failed to resend", { id: "resend-err" });
@@ -172,6 +208,7 @@ export default function RegisterPage() {
       resetResendCaptcha();
       toast.error("Network error", { id: "net-err" });
     } finally {
+      resendSubmittingRef.current = false;
       setResendLoading(false);
     }
   };
@@ -240,15 +277,6 @@ export default function RegisterPage() {
         </form>
       ) : (
         <div className="space-y-4">
-          <div>
-            <h2 className="font-display text-xl font-semibold text-[var(--foreground)]">
-              Verify your email
-            </h2>
-            <p className="mt-2 text-sm text-[var(--muted)]">
-              Enter the 6-digit code sent to {registeredEmail}
-            </p>
-          </div>
-
           <input
             type="text"
             inputMode="numeric"
