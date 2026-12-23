@@ -16,7 +16,7 @@ import { registerSchema } from "@/lib/validators";
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request);
-    const rate = await limit("register", ip, 3, 3600);
+    const rate = await limit("register", ip, 10, 3600);
     if (!rate.ok) {
       logAudit({
         userId: null,
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
       body && typeof body === "object"
         ? (body as { captchaToken?: unknown }).captchaToken
         : undefined;
-    if (!(await verifyCaptcha(captchaToken, ip))) {
+    if (!(await verifyCaptcha(captchaToken, ip ?? undefined))) {
       return NextResponse.json(
         {
           success: false,

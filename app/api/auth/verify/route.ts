@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { OTP_MAX_ATTEMPTS, OTP_PURPOSE, verifyOtpHash } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { limit, rateLimitResponse } from "@/lib/rate-limit";
+import { getClientIp, limit, rateLimitResponse } from "@/lib/rate-limit";
 import { verifyOtpSchema } from "@/lib/validators";
 
 export const runtime = "nodejs";
@@ -28,18 +28,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { email: normalizedEmail, otp } = parsed.data;
+    const normalizedEmail = parsed.data.email.trim().toLowerCase();
+    const ip = getClientIp(request);
 
-    const rate = await limit("verify-otp", normalizedEmail, 5, 600);
-    if (!rate.ok) {
+    // Flood guards only; the strict 5 wrong guesses limit is enforced by DB verifyAttempts.
+    const emailRate = await limit("verify-otp-email", normalizedEmail, 20, 600);
+    if (!emailRate.ok) {
       logAudit({
         userId: null,
         action: "rate_limit.hit",
         request,
-        metadata: { limiter: "verify-otp" },
+        metadata: { limiter: "verify-otp-email" },
       });
-      return rateLimitResponse(rate.retryAfter);
+      return rateLimitResponse(emailRate.retryAfter);
     }
+
+    const ipRate = await limit("verify-otp-ip", ip, 60, 600);
+    if (!ipRate.ok) {
+      logAudit({
+        userId: null,
+        action: "rate_limit.hit",
+        request,
+        metadata: { limiter: "verify-otp-ip" },
+      });
+      return rateLimitResponse(ipRate.retryAfter);
+    }
+
+    const { otp } = parsed.data;
 
     const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },

@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 const MESSAGE_FOLDER = buildUploadFolder("chat_attachment");
 
 export const POST = withAuth(async (request, user) => {
-  const rate = await limit("messages-send", user.id, 30, 60);
+  const rate = await limit("messages-send", user.id, 60, 60);
   if (!rate.ok) {
     logAudit({
       userId: user.id,

@@ -8,10 +8,20 @@ import toast from "react-hot-toast";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
+function formatRateLimitMessage(retryAfter: unknown, fallback: string): string {
+  if (typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0) {
+    const minutes = Math.max(1, Math.ceil(retryAfter / 60));
+    return `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  }
+  return fallback;
+}
+
 function VerifyContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const resendTurnstileRef = useRef<TurnstileInstance | null>(null);
+  const verifySubmittingRef = useRef(false);
+  const resendSubmittingRef = useRef(false);
   const emailFromUrl = searchParams.get("email") || "";
 
   const [email, setEmail] = useState(emailFromUrl);
@@ -46,6 +56,10 @@ function VerifyContent() {
   async function handleVerify(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    if (verifySubmittingRef.current || loading) {
+      return;
+    }
+
     if (!email) {
       toast.error("Email required", { id: "e-err" });
       return;
@@ -56,6 +70,7 @@ function VerifyContent() {
       return;
     }
 
+    verifySubmittingRef.current = true;
     setLoading(true);
     try {
       const res = await fetch("/api/auth/verify", {
@@ -69,17 +84,27 @@ function VerifyContent() {
         setVerified(true);
         toast.success("Email verified! You can now login.", { id: "verified" });
         window.setTimeout(() => router.push("/login"), 2000);
+      } else if (res.status === 429) {
+        toast.error(
+          formatRateLimitMessage(data.retryAfter, data.error || "Too many attempts"),
+          { id: "otp-err" },
+        );
       } else {
         toast.error(data.error || "Invalid OTP", { id: "otp-err" });
       }
     } catch {
       toast.error("Network error", { id: "net-err" });
     } finally {
+      verifySubmittingRef.current = false;
       setLoading(false);
     }
   }
 
   async function handleResend() {
+    if (resendSubmittingRef.current || resendLoading) {
+      return;
+    }
+
     if (!email) {
       toast.error("Email required", { id: "e-err" });
       return;
@@ -89,6 +114,7 @@ function VerifyContent() {
       return;
     }
 
+    resendSubmittingRef.current = true;
     setResendLoading(true);
     try {
       const res = await fetch("/api/auth/resend-otp", {
@@ -102,6 +128,12 @@ function VerifyContent() {
         resetResendCaptcha();
         toast.success("New OTP sent! Check your inbox.", { id: "resent" });
         setResendTimer(60);
+      } else if (res.status === 429) {
+        resetResendCaptcha();
+        toast.error(
+          formatRateLimitMessage(data.retryAfter, data.error || "Too many attempts"),
+          { id: "resend-err" },
+        );
       } else {
         resetResendCaptcha();
         toast.error(data.error || "Failed to resend", { id: "resend-err" });
@@ -110,6 +142,7 @@ function VerifyContent() {
       resetResendCaptcha();
       toast.error("Network error", { id: "net-err" });
     } finally {
+      resendSubmittingRef.current = false;
       setResendLoading(false);
     }
   }

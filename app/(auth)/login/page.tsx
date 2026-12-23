@@ -16,6 +16,14 @@ import { useAuthStore } from "@/stores/useAuthStore";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
+function formatRateLimitMessage(retryAfter: unknown, fallback: string): string {
+  if (typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0) {
+    const minutes = Math.max(1, Math.ceil(retryAfter / 60));
+    return `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  }
+  return fallback;
+}
+
 function ExpiredMessage() {
   const searchParams = useSearchParams();
 
@@ -34,6 +42,8 @@ function LoginPageForm() {
   const turnstileRef = useRef<TurnstileInstance | null>(null);
   const resendTurnstileRef = useRef<TurnstileInstance | null>(null);
   const resendIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const loginSubmittingRef = useRef(false);
+  const resendSubmittingRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ email: "", password: "" });
   const [captchaToken, setCaptchaToken] = useState("");
@@ -63,6 +73,10 @@ function LoginPageForm() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loginSubmittingRef.current || loading) {
+      return;
+    }
+
     const parsed = loginSchema.safeParse(form);
 
     if (!parsed.success) {
@@ -82,6 +96,7 @@ function LoginPageForm() {
       return;
     }
 
+    loginSubmittingRef.current = true;
     setLoading(true);
 
     try {
@@ -105,9 +120,14 @@ function LoginPageForm() {
           return;
         }
 
-        toast.error(data.error || "Login failed", {
-          id: "login-err",
-        });
+        toast.error(
+          response.status === 429
+            ? formatRateLimitMessage(data.retryAfter, data.error || "Too many attempts")
+            : (data.error || "Login failed"),
+          {
+            id: "login-err",
+          },
+        );
         return;
       }
 
@@ -127,13 +147,17 @@ function LoginPageForm() {
         id: "login-error",
       });
     } finally {
+      loginSubmittingRef.current = false;
       setLoading(false);
     }
   }
 
   async function handleResendVerification() {
-    if (!unverifiedEmail || !resendCaptchaToken) return;
+    if (resendSubmittingRef.current || resendLoading || !unverifiedEmail || !resendCaptchaToken) {
+      return;
+    }
 
+    resendSubmittingRef.current = true;
     setResendLoading(true);
 
     try {
@@ -175,14 +199,20 @@ function LoginPageForm() {
         router.push(`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`);
       } else {
         resetResendCaptcha();
-        toast.error(data.error || "Failed to send email", {
-          id: "resend-err",
-        });
+        toast.error(
+          response.status === 429
+            ? formatRateLimitMessage(data.retryAfter, data.error || "Too many attempts")
+            : (data.error || "Failed to send email"),
+          {
+            id: "resend-err",
+          },
+        );
       }
     } catch {
       resetResendCaptcha();
       toast.error("Network error", { id: "net-err" });
     } finally {
+      resendSubmittingRef.current = false;
       setResendLoading(false);
     }
   }
